@@ -213,6 +213,17 @@ CREATE TABLE IF NOT EXISTS gh_cache (
   body TEXT NOT NULL,
   fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS agent_sessions (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  agent TEXT NOT NULL DEFAULT 'claude-code',
+  started_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_sync_at TEXT,
+  ended_at TEXT,
+  ops_count INTEGER NOT NULL DEFAULT 0,
+  summary TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_project ON agent_sessions(project_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id, created_at DESC);
 `;
 

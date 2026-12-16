@@ -4,6 +4,7 @@ import { useQuery, invalidate } from '../lib/hooks';
 import { ago } from '../lib/format';
 import { ErrorState, Skeleton, Modal, useToast } from '../components/ui';
 import { GitHubAccount } from '../components/GitHubAccount';
+import { SkillIntegration } from '../components/SkillIntegration';
 
 export function Settings() {
   const { data: backups, error, reload } = useQuery<any[]>('/backups');
@@ -61,18 +62,7 @@ export function Settings() {
 
       <GitHubAccount />
 
-      <section>
-        <h2 className="section-title mb-3">Connexion avec Claude Code</h2>
-        <div className="border border-line rounded-md bg-surface p-4 text-[13px] space-y-3">
-          <p className="text-text-2">Claude Code consulte et met à jour Project Hub via une API locale protégée par un jeton. La marche à suivre est décrite dans <span className="num">CLAUDE.md</span>, à la racine du dossier Project Hub.</p>
-          <dl className="grid grid-cols-[140px_1fr] gap-y-1.5">
-            <dt className="text-text-3">Adresse de l'API</dt><dd className="num text-[12.5px]">{settings?.api ?? '…'}</dd>
-            <dt className="text-text-3">Fichier du jeton</dt><dd className="num text-[12.5px] break-all">{settings?.token_path ?? '…'}</dd>
-            <dt className="text-text-3">Documentation</dt><dd><a className="underline underline-offset-2" href="/api/ai/help" target="_blank" rel="noreferrer">/api/ai/help</a></dd>
-          </dl>
-          <p className="text-[12.5px] text-text-3">Le jeton n'est jamais affiché ici : Claude le lit directement dans le fichier. Supprimez ce fichier et redémarrez pour en générer un nouveau.</p>
-        </div>
-      </section>
+      <SkillIntegration settings={settings} />
 
       <Modal open={!!restore} onClose={() => setRestore(null)} title="Restaurer cette sauvegarde ?" width={480}
         footer={<><button className="btn" onClick={() => setRestore(null)}>Annuler</button><button className="btn btn-primary" onClick={doRestore} disabled={busy}>Restaurer</button></>}>

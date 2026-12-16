@@ -9,6 +9,8 @@ import { summarize } from './summary.ts';
 import { getProject, createProject, updateProject, ProjectCreate } from './routes/projects.ts';
 import { phases, tasks, features, issues, requests, setTaskDeps, setAnalysis, setMaturity, tasksWithDeps, requestOut } from './routes/entities.ts';
 import { HELP } from './ai-help.ts';
+import { startSession, recordSync, recovery } from './sessions.ts';
+import { APP_VERSION, API_VERSION } from './version.ts';
 import { githubContext, listRepos, listLinks, githubSignals, syncProject, createLink } from './github.ts';
 import { locationsContext, listLocations, createLocation, updateLocation, checkProject, compareLocations, saveReport, getReport, listReports } from './locations.ts';
 
@@ -19,7 +21,7 @@ export function token() {
   return readFileSync(TOKEN_PATH, 'utf8').trim();
 }
 function requireToken(req: Request, res: Response, next: NextFunction) {
-  if (req.path === '/help') return next();
+  if (req.path === '/help' || req.path === '/ping') return next();
   const got = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || String(req.headers['x-ph-token'] ?? '');
   const exp = token();
   const ok = got.length === exp.length && timingSafeEqual(Buffer.from(got), Buffer.from(exp));
@@ -31,7 +33,7 @@ const ACTOR = 'claude';
 const short = (s: string, n = 240) => (s && s.length > n ? s.slice(0, n) + '…' : s);
 
 /* ── Contexte compact (économie de tokens) ── */
-export function context(pid: number) {
+export function context(pid: number, sessionId?: number) {
   const p = getProject(pid);
   const s = summarize(p);
   const phs = phases.list(pid);
@@ -43,6 +45,8 @@ export function context(pid: number) {
     locations: locationsContext(pid),
     location_actions: locationActions(pid),
     github: githubContext(pid),
+    ...(sessionId ? { session_id: sessionId } : {}),
+    recovery: recovery(pid, sessionId),
     state: { progress: s.progress, health: s.health, signals: s.signals.map((x) => x.text), tasks: s.tasks },
     phases: phs.map((ph) => ({ id: ph.id, name: ph.name, status: ph.status, ...(ph.id === cur?.id && ph.criteria ? { criteria: ph.criteria } : {}) })),
     next_tasks: open
@@ -85,7 +89,9 @@ const Op = z.object({
   reason: z.string().max(500).optional(),
   evidence: z.string().max(2000).optional(),
 });
-export const SyncBody = z.object({ project_id: z.number().int().positive(), ops: z.array(Op).min(1).max(200), dry_run: z.boolean().optional() });
+export const SyncBody = z.object({ project_id: z.number().int().positive(), ops: z.array(Op).max(200).default([]), dry_run: z.boolean().optional(),
+  session_id: z.number().int().positive().optional(), agent: z.string().max(60).optional(), end_session: z.boolean().optional(), summary: z.string().max(2000).optional() })
+  .refine((b) => b.ops.length || b.end_session, 'ops vide : rien à synchroniser');
 
 const ENT = { phase: phases, task: tasks, feature: features, issue: issues, request: requests } as const;
 
@@ -277,7 +283,13 @@ ai.get('/projects', wrap(() => all(`SELECT * FROM projects WHERE status!='archiv
     paths: all(`SELECT path FROM locations WHERE project_id=? AND removed_at IS NULL`, p.id).map((l) => l.path),
     repos: all(`SELECT full_name FROM gh_repos WHERE project_id=? AND removed_at IS NULL`, p.id).map((r) => r.full_name) };
 })));
-ai.get('/context/:id', wrap((req) => context(id(req.params.id))));
+ai.get('/context/:id', wrap((req) => {
+  const pid = id(req.params.id);
+  getProject(pid);
+  // ?start=1 : ouvre une session (une seule requête en début de session).
+  const sid = req.query.start ? startSession(pid, String(req.query.agent ?? 'claude-code')) : undefined;
+  return context(pid, sid);
+}));
 ai.get('/projects/:id/:what', wrap((req) => {
   const pid = id(req.params.id);
   getProject(pid);
@@ -299,7 +311,13 @@ ai.post('/projects/:id/locations/compare', wrap(async (req) => compareLocations(
 ai.post('/projects/:id/location-reports', wrap((req, res) => { res.status(201); return saveReport(id(req.params.id), req.body, ACTOR); }));
 ai.get('/location-reports/:id', wrap((req) => getReport(id(req.params.id))));
 ai.post('/projects/:id/github/sync', wrap(async (req) => { const pid = id(req.params.id); getProject(pid); await syncProject(pid); return githubContext(pid) ?? { repos: [] }; }));
-ai.post('/sync', wrap((req) => { const b = SyncBody.parse(req.body); return applyOps(b.project_id, b.ops, { dryRun: b.dry_run }); }));
+ai.post('/sync', wrap((req) => {
+  const b = SyncBody.parse(req.body);
+  const out: any = b.ops.length ? applyOps(b.project_id, b.ops, { dryRun: b.dry_run }) : (getProject(b.project_id), { ok: true, applied: 0, results: [] });
+  if (!b.dry_run) out.session_id = recordSync(b.project_id, b.agent ?? 'claude-code', b.ops.length, { sessionId: b.session_id, end: b.end_session, summary: b.summary });
+  return out;
+}));
+ai.get('/ping', (_req, res) => { res.json({ app: 'project-hub', version: APP_VERSION, api_version: API_VERSION, token_path: TOKEN_PATH, help: '/api/ai/help' }); });
 ai.post('/requests', wrap((req, res) => {
   const { project_id, ...rest } = z.object({ project_id: z.number().int().positive() }).passthrough().parse(req.body);
   res.status(201); return requestOut(requests.create(project_id, rest, ACTOR));

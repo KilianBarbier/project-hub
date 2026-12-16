@@ -4,3 +4,6 @@ data/*.db*
 data/backups
 data/token.txt
 data/secret.key
+data/skill-backups
+data/import-*.json
+__pycache__/

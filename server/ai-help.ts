@@ -7,6 +7,10 @@ Base : http://127.0.0.1:4317/api/ai · JSON UTF-8 · En-tête requis : \`Authori
 - GET /context/{id} → résumé utile au travail : objectif, état, phases, 12 prochaines tâches, fonctionnalités non validées, problèmes ouverts, demandes, bloquants de publication, activité récente. **Commencer par là.**
 - GET /projects/{id}/{tasks|phases|features|issues|requests|locations|location-reports|activity} → détail, seulement si nécessaire.
 
+## Sessions et reprise
+- GET /ping (public) → version, api_version. GET /context/{id}?start=1&agent=claude-code ouvre une session ; le contexte contient alors \`session_id\` et \`recovery\` (session précédente interrompue ou non, dernière synchro, tâches restées en cours, fichiers modifiés depuis, modifications non commitées, \`actions\`).
+- /sync accepte \`end_session\`: true et \`summary\` pour fermer la session (un lot vide est permis dans ce cas). Ne jamais conclure seul qu'une tâche restée en cours est finie ou abandonnée.
+
 ## Écrire : POST /sync (un seul appel, transaction tout-ou-rien)
 \`\`\`json
 { "project_id": 1, "dry_run": false, "ops": [

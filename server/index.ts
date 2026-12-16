@@ -9,6 +9,8 @@ import { ai, token, TOKEN_PATH, decideProposal, proposalOut } from './ai.ts';
 import { backups, autoBackup } from './backup.ts';
 import { locations } from './locations.ts';
 import { github, startAutoSync } from './github.ts';
+import { writeDiscovery } from './discovery.ts';
+import { skill } from './skill.ts';
 import { all, get } from './db.ts';
 import { wrap, id } from './http.ts';
 
@@ -42,6 +44,7 @@ app.use('/api/dashboard', dashboard);
 app.use('/api', entities);
 app.use('/api', locations);
 app.use('/api', github);
+app.use('/api/skill', skill);
 app.use('/api/ai', ai);
 app.use('/api/backups', backups);
 app.get('/api/proposals', wrap((req) => all(`SELECT pr.*, p.name project_name FROM proposals pr LEFT JOIN projects p ON p.id=pr.project_id
@@ -61,4 +64,4 @@ if (existsSync(dist)) {
 token();
 startAutoSync();
 try { autoBackup(); } catch (e) { console.error('Sauvegarde automatique impossible :', e); }
-app.listen(PORT, HOST, () => console.log(`Project Hub → http://${HOST}:${PORT}  (jeton API Claude : ${TOKEN_PATH})`));
+app.listen(PORT, HOST, () => { writeDiscovery(`http://${HOST}:${PORT}`, TOKEN_PATH); console.log(`Project Hub → http://${HOST}:${PORT}  (jeton API Claude : ${TOKEN_PATH})`); });
