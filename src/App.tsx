@@ -9,6 +9,7 @@ import { Empty, Modal } from './components/ui';
 import { QuickAdd } from './pages/project/Requests';
 import { Proposals } from './pages/Proposals';
 import { Settings } from './pages/Settings';
+import { RestartButton } from './components/Restart';
 
 export function App() {
   const [creating, setCreating] = useState(false);
@@ -66,6 +67,7 @@ export function App() {
           <span><span className="kbd">N</span> nouveau</span>
           <span><span className="kbd">G</span> accueil</span>
           <span><span className="kbd">D</span> demande</span>
+          <span className="ml-auto"><RestartButton /></span>
         </div>
       </aside>
 
