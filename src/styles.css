@@ -1,51 +1,53 @@
 @import "tailwindcss";
 
 /* ── Design tokens ─────────────────────────────────────────────
-   Palette neutre chaude, un seul accent (encre), couleurs
-   sémantiques réservées à l'information (santé, gravité). */
+   Inspirés de l'identité de Claude : papier crème (#faf9f5), encre
+   (#141413), gris chauds, un seul accent argile (#d97757, foncé en
+   #b4552f pour le contraste AA). Vert olive et rouge réservés à
+   l'information (santé, gravité). */
 :root {
-  --bg: #fbfaf8;
+  --bg: #faf9f5;
   --surface: #ffffff;
-  --sunken: #f4f2ee;
-  --hover: #efece6;
-  --line: #e7e3dc;
-  --line-strong: #d6d0c6;
-  --text: #1c1b19;
-  --text-2: #5d5a54;
-  --text-3: #8d8980;
-  --accent: #1f3a5f;
+  --sunken: #f0eee6;
+  --hover: #ebe8de;
+  --line: #e8e6dc;
+  --line-strong: #d4d1c5;
+  --text: #141413;
+  --text-2: #5e5d59;
+  --text-3: #73716a;
+  --accent: #b4552f;
   --accent-fg: #ffffff;
-  --accent-soft: #e6ecf4;
-  --ok: #2f7a4f;
-  --ok-soft: #e5f1e9;
-  --warn: #a8650a;
-  --warn-soft: #f8eedc;
-  --bad: #b3362b;
-  --bad-soft: #f8e4e1;
-  --focus: #3b6fb6;
+  --accent-soft: #f6e6dd;
+  --ok: #5a6e40;
+  --ok-soft: #e9eddf;
+  --warn: #9c6512;
+  --warn-soft: #f5ebd8;
+  --bad: #a8302f;
+  --bad-soft: #f7e1df;
+  --focus: #d97757;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #151514;
-    --surface: #1c1c1b;
-    --sunken: #121211;
-    --hover: #262624;
-    --line: #2c2b29;
-    --line-strong: #3b3a37;
-    --text: #ecebe7;
-    --text-2: #a9a69f;
-    --text-3: #77746d;
-    --accent: #9cbbe3;
-    --accent-fg: #10161f;
-    --accent-soft: #1f2a38;
-    --ok: #6cbf8c;
-    --ok-soft: #1b2b21;
+    --bg: #1f1e1d;
+    --surface: #262624;
+    --sunken: #1a1918;
+    --hover: #30302e;
+    --line: #353431;
+    --line-strong: #46443f;
+    --text: #faf9f5;
+    --text-2: #b0aea5;
+    --text-3: #8a887f;
+    --accent: #d97757;
+    --accent-fg: #1f1e1d;
+    --accent-soft: #3a2a22;
+    --ok: #9cb27c;
+    --ok-soft: #262d1f;
     --warn: #e0a548;
-    --warn-soft: #2e2416;
+    --warn-soft: #2f2617;
     --bad: #ec7a6e;
-    --bad-soft: #33201d;
-    --focus: #7ea6dc;
+    --bad-soft: #36211e;
+    --focus: #d97757;
     color-scheme: dark;
   }
 }
@@ -70,6 +72,7 @@
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
   --font-sans: "Inter Tight", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Tiempos Headline", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -122,3 +125,6 @@ body {
 @keyframes ph-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .anim-in { animation: ph-in .16s ease-out; }
 @media (prefers-reduced-motion: reduce) { .anim-in { animation: none; } }
+
+/* Titres en serif, comme l'identité éditoriale de Claude (Georgia si Tiempos absent). */
+h1, h2 { font-family: var(--font-serif); font-weight: 500; letter-spacing: -0.01em; }
