@@ -14,7 +14,7 @@ const HEALTH_COLOR: Record<string, string> = { good: 'var(--ok)', watch: 'var(--
 const display = 'font-[family-name:var(--font-display)]';
 const tile = 'rounded-2xl border border-line bg-[var(--tile)]';
 
-export function NewUI() {
+export function NewUI({ embedded, actions }: { embedded?: boolean; actions?: React.ReactNode } = {}) {
   const { data, error, reload } = useQuery<any>('/dashboard');
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <div className="p-10"><Skeleton rows={8} /></div>;
@@ -28,8 +28,8 @@ export function NewUI() {
   const featPct = featTotal ? Math.round((featOk / featTotal) * 100) : 0;
 
   return (
-    <div className="min-h-full bg-bg">
-      <header className="border-b border-line">
+    <div className="min-h-full bg-bg anim-in">
+      {!embedded && <header className="border-b border-line">
         <div className="max-w-[1320px] mx-auto px-6 h-12 flex items-center gap-3">
           <KabeLogo height={14} />
           <span className="text-text-3">/</span>
@@ -38,10 +38,13 @@ export function NewUI() {
           <span className="flex-1" />
           <Link to="/" className="text-[13px] text-text-2 hover:text-text">Interface actuelle</Link>
         </div>
-      </header>
+      </header>}
 
-      <main className="max-w-[1320px] mx-auto px-6 pt-10 pb-16">
+      <main className="max-w-[1320px] mx-auto px-6 pt-10 pb-16 max-[900px]:px-4 max-[900px]:pt-6">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
         <h1 className={`${display} text-[44px] leading-none font-extrabold tracking-[-0.035em] max-[700px]:text-[32px]`}>Vue d'ensemble</h1>
+        {actions && <div className="flex gap-2">{actions}</div>}
+        </div>
         <p className="text-[14px] text-text-2 mt-3 mb-8">
           {counts.active} projet{counts.active > 1 ? 's' : ''} en cours{counts.paused ? ` · ${counts.paused} en pause` : ''}
           {counts.attention ? <> · <span className="text-brand font-medium">{counts.attention} à débloquer</span></> : ' · rien ne bloque'}

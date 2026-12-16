@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Route, Routes, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, Route, Routes, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useQuery } from './lib/hooks';
 import { HEALTH } from './lib/status';
 import { Dashboard } from './pages/Dashboard';
@@ -11,11 +11,10 @@ import { Proposals } from './pages/Proposals';
 import { Settings } from './pages/Settings';
 import { RestartButton } from './components/Restart';
 import { KabeLogo } from './components/KabeLogo';
-import { NewUI } from './pages/NewUI';
 
 export function App() {
-  // /new-ui : proposition d'interface, affichée en plein écran à côté de l'interface actuelle.
-  return useLocation().pathname.startsWith('/new-ui') ? <NewUI /> : <Shell />;
+  // /new-ui (ancien aperçu) renvoie vers l'accueil, qui utilise désormais ce design.
+  return useLocation().pathname.startsWith('/new-ui') ? <Navigate to="/" replace /> : <Shell />;
 }
 
 function Shell() {

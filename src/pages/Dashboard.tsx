@@ -1,3 +1,4 @@
+import { NewUI } from './NewUI';
 import { Link } from 'react-router-dom';
 import { useQuery } from '../lib/hooks';
 import { ago, plural } from '../lib/format';
@@ -13,6 +14,15 @@ export function Dashboard({ onCreate }: { onCreate: () => void }) {
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading || !data) return <Skeleton rows={6} />;
   const { counts, projects } = data;
+  if (projects.length) return (
+    <>
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
+      <NewUI embedded actions={<>
+        <button className="btn" onClick={() => setImporting(true)}>Importer un projet existant</button>
+        <button className="btn btn-primary" onClick={onCreate}>Nouveau projet</button>
+      </>} />
+    </>
+  );
   const flagged = projects.filter((p: any) => p.summary.health === 'attention' || p.summary.health === 'watch');
 
   return (
