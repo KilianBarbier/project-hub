@@ -11,6 +11,14 @@ export const DB_PATH = path.join(DATA_DIR, 'project-hub.db');
 function open() {
   const d = new DatabaseSync(DB_PATH);
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // Avant la migration « mémoire » d'une base existante : copie de sécurité (restaurable depuis les réglages).
+  const hasProjects = d.prepare("SELECT 1 FROM sqlite_master WHERE name='projects'").get();
+  const hasMemory = d.prepare("SELECT 1 FROM sqlite_master WHERE name='memory'").get();
+  if (hasProjects && !hasMemory) {
+    const dir = path.join(DATA_DIR, 'backups'); mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `project-hub-${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}-avant-memoire.db`);
+    d.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+  }
   migrate(d);
   return d;
 }
@@ -225,7 +233,46 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_project ON agent_sessions(project_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id, created_at DESC);
+-- Mémoire persistante des agents : décisions, connaissances, mémoire du projet (voir server/memory.ts).
+CREATE TABLE IF NOT EXISTS memory (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('project','decision','knowledge')),
+  topic TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  rationale TEXT NOT NULL DEFAULT '',
+  alternatives TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL CHECK (source IN ('user','code','inference','test')),
+  confidence TEXT NOT NULL DEFAULT 'medium' CHECK (confidence IN ('low','medium','high')),
+  evidence TEXT NOT NULL DEFAULT '',
+  files TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disputed','superseded','invalid')),
+  validated_at TEXT,
+  verified_at TEXT,
+  superseded_by INTEGER REFERENCES memory(id) ON DELETE SET NULL,
+  conflicts_with TEXT NOT NULL DEFAULT '[]',
+  feature_id INTEGER REFERENCES features(id) ON DELETE SET NULL,
+  session_id INTEGER REFERENCES agent_sessions(id) ON DELETE SET NULL,
+  created_by TEXT NOT NULL DEFAULT 'user',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_memory_project ON memory(project_id, kind, status);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(title, body, rationale, topic, files, content='memory', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS memory_ai AFTER INSERT ON memory BEGIN
+  INSERT INTO memory_fts(rowid, title, body, rationale, topic, files) VALUES (new.id, new.title, new.body, new.rationale, new.topic, new.files); END;
+CREATE TRIGGER IF NOT EXISTS memory_ad AFTER DELETE ON memory BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, title, body, rationale, topic, files) VALUES ('delete', old.id, old.title, old.body, old.rationale, old.topic, old.files); END;
+CREATE TRIGGER IF NOT EXISTS memory_au AFTER UPDATE ON memory BEGIN
+  INSERT INTO memory_fts(memory_fts, rowid, title, body, rationale, topic, files) VALUES ('delete', old.id, old.title, old.body, old.rationale, old.topic, old.files);
+  INSERT INTO memory_fts(rowid, title, body, rationale, topic, files) VALUES (new.id, new.title, new.body, new.rationale, new.topic, new.files); END;
 `;
+
+/** Retour arrière de la migration « mémoire » (scripts/memory-down.mts) : ne touche à aucune autre donnée. */
+export const MEMORY_DOWN = `DROP TRIGGER IF EXISTS memory_ai; DROP TRIGGER IF EXISTS memory_ad; DROP TRIGGER IF EXISTS memory_au;
+DROP TABLE IF EXISTS memory_fts; DROP TABLE IF EXISTS memory;`;
+export const MEMORY_SESSION_COLS = ['goal', 'done', 'remaining', 'files', 'tests', 'next_action'];
 
 function migrate(d: DatabaseSync) {
   d.exec(SCHEMA);
@@ -235,6 +282,8 @@ function migrate(d: DatabaseSync) {
   add('github_account', 'token_expires_at', 'TEXT');
   add('gh_repos', 'access', "TEXT NOT NULL DEFAULT 'unknown'");
   add('gh_repos', 'missing', "TEXT NOT NULL DEFAULT '[]'");
+  // Sessions structurées (objectif, fait, reste, fichiers, tests, prochaine action).
+  for (const c of MEMORY_SESSION_COLS) add('agent_sessions', c, "TEXT NOT NULL DEFAULT ''");
   // Migration non destructive : l'ancien chemin unique devient un emplacement au rôle non identifié.
   d.exec(`INSERT INTO locations (project_id, path, name, added_at)
     SELECT p.id, p.path, '', p.created_at FROM projects p

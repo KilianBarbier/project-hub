@@ -30,5 +30,13 @@
 ## V1 livrée
 Backlog (non prévu en V1) : application de bureau (Tauri), raccourci Ctrl+K, édition en masse.
 
+## Mémoire externe des agents (16/12/2026)
+- Table `memory` (décisions avec raisons, connaissances, contexte projet), provenance (`user`/`code`/`inference`/`test`), confiance, preuves, contradictions conservées, remplacement tracé ; recherche plein texte FTS5 insensible aux accents. Migration réversible (`scripts/memory-down.mts`, sauvegarde automatique avant migration).
+- Contexte compact (`/context/{id}?compact=1`, défaut du skill), rappel ciblé (`recall`), sessions structurées (objectif, fait, reste, prochaine action), qualité (doublons, contradictions, informations anciennes ou non vérifiées).
+- Skill 1.1.0 : SKILL.md réduit à 3,4 Ko, commandes `recall` / `remember` / `show` / `flush`, file d'attente hors ligne.
+- Interface : onglet **Mémoire** (recherche, filtres, Vérifié / Supposé / À trancher, détail avec provenance et évolution, valider / invalider / corriger / supprimer, sessions).
+- Mesures : `docs/mesure-contexte.md`. `npm test` : 68/68.
+- Import de Project Hub dans sa propre base prêt : `data/import-project-hub.json` (à soumettre après redémarrage).
+
 ## Lancer
 `npm run dev` → http://localhost:5173 (API sur 127.0.0.1:4317). Données dans `data/project-hub.db`.

@@ -11,6 +11,7 @@ import { locations } from './locations.ts';
 import { github, startAutoSync } from './github.ts';
 import { writeDiscovery } from './discovery.ts';
 import { skill } from './skill.ts';
+import { memory } from './memory.ts';
 import { all, get } from './db.ts';
 import { wrap, id } from './http.ts';
 
@@ -45,6 +46,7 @@ app.use('/api', entities);
 app.use('/api', locations);
 app.use('/api', github);
 app.use('/api/skill', skill);
+app.use('/api', memory);
 app.use('/api/ai', ai);
 app.use('/api/backups', backups);
 app.get('/api/proposals', wrap((req) => all(`SELECT pr.*, p.name project_name FROM proposals pr LEFT JOIN projects p ON p.id=pr.project_id

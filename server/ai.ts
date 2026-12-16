@@ -9,7 +9,8 @@ import { summarize } from './summary.ts';
 import { getProject, createProject, updateProject, ProjectCreate } from './routes/projects.ts';
 import { phases, tasks, features, issues, requests, setTaskDeps, setAnalysis, setMaturity, tasksWithDeps, requestOut } from './routes/entities.ts';
 import { HELP } from './ai-help.ts';
-import { startSession, recordSync, recovery } from './sessions.ts';
+import { startSession, recordSync, recovery, SessionInfo } from './sessions.ts';
+import { createMemory, updateMemory, recall, search, brief, detail, quality, counts, topics, sessionsList, assertNoSecret } from './memory.ts';
 import { APP_VERSION, API_VERSION } from './version.ts';
 import { githubContext, listRepos, listLinks, githubSignals, syncProject, createLink } from './github.ts';
 import { locationsContext, listLocations, createLocation, updateLocation, checkProject, compareLocations, saveReport, getReport, listReports } from './locations.ts';
@@ -64,6 +65,46 @@ export function context(pid: number, sessionId?: number) {
   };
 }
 
+/**
+ * Contexte initial minimal (≈1-2 Ko) : de quoi démarrer, rien de plus. Le reste se demande (recall, get).
+ * Les listes sont tronquées et les champs vides omis.
+ */
+export function compactContext(pid: number, sessionId?: number) {
+  const p = getProject(pid);
+  const s = summarize(p);
+  const tks = tasksWithDeps(pid).filter((t) => t.status !== 'done');
+  const cur = s.current_phase;
+  const line = (t: any) => `#${t.id} ${t.title}${t.status !== 'todo' ? ` [${t.status}]` : ''}`;
+  const next = tks.filter((t) => t.status === 'todo' && !t.blocked_by.length)
+    .sort((a, b) => Number(b.phase_id === cur?.id) - Number(a.phase_id === cur?.id)).slice(0, 5).map(line);
+  const blocked = tks.filter((t) => t.status === 'blocked' || t.blocked_by.length).slice(0, 4).map(line);
+  const serious = all(`SELECT id, title, severity FROM issues WHERE project_id=? AND status NOT IN ('verified','closed','fixed') AND severity IN ('critical','major') ORDER BY severity='critical' DESC, id DESC LIMIT 4`, pid)
+    .map((i) => `#${i.id} ${i.title} [${i.severity}]`);
+  const decisions = all(`SELECT * FROM memory WHERE project_id=? AND kind='decision' AND status IN ('active','disputed') ORDER BY id DESC LIMIT 3`, pid).map((m) => `#${m.id} ${m.title} (${brief(m).trust})`);
+  const mc = counts(pid);
+  const attention = [
+    ...locationActions(pid),
+    ...((g) => g ? g.signals ?? [] : [])(githubContext(pid) as any).slice(0, 2).map((x: any) => typeof x === 'string' ? x : x.text),
+  ];
+  const pend = get(`SELECT COUNT(*) n FROM proposals WHERE project_id=? AND status='pending'`, pid)!.n;
+  if (pend) attention.push(`${pend} proposition(s) en attente de l'utilisateur : ne pas reproposer`);
+  if (mc.disputed) attention.push(`${mc.disputed} information(s) contradictoire(s) en mémoire : à trancher par l'utilisateur`);
+  const o: Record<string, unknown> = {
+    project: { id: p.id, name: p.name, status: p.status, stage: p.release_stage, ...(p.goal ? { goal: short(p.goal, 200) } : {}) },
+    ...(sessionId ? { session_id: sessionId } : {}),
+    state: { health: s.health, progress: s.progress, ...(cur ? { phase: cur.name } : {}), signals: s.signals.slice(0, 3).map((x) => x.text) },
+    recovery: recovery(pid, sessionId, true),
+  };
+  const inProg = tks.filter((t) => t.status === 'in_progress').slice(0, 5).map(line);
+  if (inProg.length) o.in_progress = inProg;
+  if (next.length) o.next = next;
+  if (blocked.length || serious.length) o.blockers = [...blocked, ...serious];
+  if (decisions.length) o.recent_decisions = decisions;
+  o.memory = { items: mc.live, ...(mc.live ? { topics: topics(pid) } : {}) };
+  if (attention.length) o.attention = attention;
+  return o;
+}
+
 /** Ce que Claude doit faire sur les emplacements en début de session (vide = rien à demander). */
 function locationActions(pid: number) {
   const locs = listLocations(pid);
@@ -82,7 +123,7 @@ function locationActions(pid: number) {
 /* ── Synchronisation groupée ── */
 const Op = z.object({
   op: z.enum(['create', 'update', 'note', 'deps', 'maturity', 'analysis']),
-  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request', 'location', 'github_link']).optional(),
+  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request', 'location', 'github_link', 'memory']).optional(),
   id: z.union([z.number().int().positive(), z.string().regex(/^\$\w+$/)]).optional(),
   ref: z.string().regex(/^\w+$/).optional(),
   data: z.record(z.string(), z.any()).default({}),
@@ -90,7 +131,8 @@ const Op = z.object({
   evidence: z.string().max(2000).optional(),
 });
 export const SyncBody = z.object({ project_id: z.number().int().positive(), ops: z.array(Op).max(200).default([]), dry_run: z.boolean().optional(),
-  session_id: z.number().int().positive().optional(), agent: z.string().max(60).optional(), end_session: z.boolean().optional(), summary: z.string().max(2000).optional() })
+  session_id: z.number().int().positive().optional(), agent: z.string().max(60).optional(), end_session: z.boolean().optional(), summary: z.string().max(2000).optional(),
+  session: SessionInfo.optional() })
   .refine((b) => b.ops.length || b.end_session, 'ops vide : rien à synchroniser');
 
 const ENT = { phase: phases, task: tasks, feature: features, issue: issues, request: requests } as const;
@@ -129,6 +171,7 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
           if (!o.type || o.type === 'project') throw new HttpError(400, 'create : type requis (phase, task, feature, issue, request, location)');
           if (o.type === 'location') { out = createLocation(pid, { ...o.data, reason }, ACTOR); if (o.ref) refs.set(o.ref, out.id); break; }
           if (o.type === 'github_link') { out = createLink(pid, o.data, ACTOR); break; }
+          if (o.type === 'memory') { out = createMemory(pid, o.data, approved ? 'claude (proposition acceptée)' : ACTOR); if (o.ref) refs.set(o.ref, out.id); break; }
           const { depends_on, ...data } = o.data;
           out = ENT[o.type].create(pid, { ...data, reason }, ACTOR);
           if (o.type === 'task' && Array.isArray(depends_on)) setTaskDeps(out.id, depends_on, ACTOR);
@@ -140,6 +183,7 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
           if (o.type === 'project') { if (o.id !== pid) throw new HttpError(400, 'Projet différent du project_id du lot'); out = updateProject(pid, { ...o.data, reason }, ACTOR); break; }
           if (o.type === 'location') { owned('locations', o.id); out = updateLocation(o.id, { ...o.data, reason }, ACTOR); break; }
           if (o.type === 'github_link') throw new HttpError(400, 'github_link : seule l’op create est possible');
+          if (o.type === 'memory') { owned('memory', o.id); out = updateMemory(o.id, { ...o.data, ...(o.reason ? { reason: o.reason } : {}), ...(o.evidence && !o.data.evidence ? { evidence: o.evidence } : {}) }, ACTOR); break; }
           owned(o.type + 's', o.id);
           const { depends_on, ...data } = o.data;
           out = Object.keys(data).length ? ENT[o.type].update(o.id, { ...data, reason }, ACTOR) : ENT[o.type].one(o.id);
@@ -150,13 +194,14 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
         case 'note': {
           const text = String(o.data.text ?? '').trim();
           if (!text) throw new HttpError(400, 'note : data.text requis');
+          assertNoSecret(text);
           log({ project_id: pid, entity: o.type ?? 'project', entity_id: typeof o.id === 'number' ? o.id : pid, action: 'note', actor: ACTOR, summary: short(text, 600) });
           out = { ok: true }; break;
         }
         case 'maturity': out = setMaturity(pid, String(o.data.dimension), { status: o.data.status, note: o.data.note, reason }, ACTOR); out = { ready: out.ready }; break;
         case 'analysis': owned('requests', Number(o.id)); out = { id: setAnalysis(Number(o.id), o.data, ACTOR).id }; break;
       }
-      results.push({ i, ok: true, ...(out?.id ? { id: out.id } : {}), ...(o.ref ? { ref: o.ref } : {}) });
+      results.push({ i, ok: true, ...(out?.id ? { id: out.id } : {}), ...(o.ref ? { ref: o.ref } : {}), ...(out?.similar ? { similar: out.similar } : {}) });
     } catch (e: any) {
       const msg = e?.issues ? e.issues.map((x: any) => `${x.path.join('.')}: ${x.message}`).join('; ') : e.message;
       throw new HttpError(e.status ?? 400, `Opération ${i} (${raw.op} ${raw.type ?? ''}) refusée : ${msg}`, { index: i, details: e.details });
@@ -220,6 +265,7 @@ const Proposal = z.object({
     to_verify: z.array(z.string()).default([]),
     risks: z.array(z.string()).default([]),
     locations: z.array(z.object({ path: z.string().min(2), name: z.string().default(''), description: z.string().default(''), proposed_roles: z.array(z.string()).default([]), proposal_note: z.string().default('') })).default([]),
+    memory: z.array(z.record(z.string(), z.any())).max(200).default([]),
   }).optional(),
 }).refine((p) => (p.kind === 'import' ? !!p.import : !!p.ops?.length && !!p.project_id), { message: 'roadmap : project_id + ops requis · import : import requis' });
 
@@ -254,7 +300,7 @@ export function decideProposal(prid: number, accept: boolean, reason?: string) {
 
 function importProject(p: any) {
   const imp = p.import;
-  const proj = createProject({ ...imp.project, path: imp.locations.length ? '' : imp.project.path, notes: [imp.project.notes, p.summary, imp.risks.length ? `Risques identifiés :\n- ${imp.risks.join('\n- ')}` : ''].filter(Boolean).join('\n\n') }, ACTOR);
+  const proj = createProject({ ...imp.project, path: imp.locations.length ? '' : imp.project.path ?? '', notes: [imp.project.notes, p.summary, imp.risks.length ? `Risques identifiés :\n- ${imp.risks.join('\n- ')}` : ''].filter(Boolean).join('\n\n') }, ACTOR);
   const pid = proj.id;
   const UNC = '[À vérifier] ';
   imp.phases.forEach((ph: any, i: number) => {
@@ -264,6 +310,7 @@ function importProject(p: any) {
   for (const f of imp.features) features.create(pid, { name: f.name, description: f.description, status: f.status, priority: f.priority, notes: f.uncertain ? 'À vérifier : état déduit de l’analyse du code, non confirmé.' : '' }, ACTOR);
   for (const i of imp.issues) issues.create(pid, { ...i, status: 'to_analyze' }, ACTOR);
   // Emplacements : rôles seulement proposés, jamais confirmés à l'import.
+  for (const m of imp.memory ?? []) createMemory(pid, m, 'claude (import accepté)');
   for (const l of imp.locations) createLocation(pid, { path: l.path, name: l.name, description: l.description, proposed_roles: l.proposed_roles, proposal_note: l.proposal_note }, ACTOR);
   if (imp.to_verify.length) {
     const ph = phases.create(pid, { name: 'Points à vérifier', description: 'Éléments incertains relevés lors de l’import.', position: imp.phases.length + 1 }, ACTOR);
@@ -287,8 +334,8 @@ ai.get('/context/:id', wrap((req) => {
   const pid = id(req.params.id);
   getProject(pid);
   // ?start=1 : ouvre une session (une seule requête en début de session).
-  const sid = req.query.start ? startSession(pid, String(req.query.agent ?? 'claude-code')) : undefined;
-  return context(pid, sid);
+  const sid = req.query.start ? startSession(pid, String(req.query.agent ?? 'claude-code'), String(req.query.goal ?? '')) : undefined;
+  return req.query.compact ? compactContext(pid, sid) : context(pid, sid);
 }));
 ai.get('/projects/:id/:what', wrap((req) => {
   const pid = id(req.params.id);
@@ -302,10 +349,15 @@ ai.get('/projects/:id/:what', wrap((req) => {
     case 'locations': return listLocations(pid, req.query.removed === '1');
     case 'location-reports': return listReports(pid);
     case 'github': return { repos: listRepos(pid), links: listLinks(pid), signals: githubSignals(pid) };
+    case 'memory': return search(pid, String(req.query.q ?? ''), { kind: req.query.kind as string, topic: req.query.topic as string, status: req.query.status as string, limit: Math.min(Number(req.query.limit) || 20, 100) }).map(brief);
+    case 'recall': return recall(pid, String(req.query.q ?? ''), Math.min(Number(req.query.limit) || 8, 30));
+    case 'sessions': return sessionsList(pid, Math.min(Number(req.query.limit) || 5, 30));
+    case 'memory-quality': return { counts: counts(pid), ...quality(pid) };
     case 'activity': return all(`SELECT * FROM activity WHERE project_id=? ORDER BY id DESC LIMIT ?`, pid, Math.min(Number(req.query.limit) || 30, 200));
-    default: throw new HttpError(404, 'Ressource inconnue : tasks, phases, features, issues, requests, activity');
+    default: throw new HttpError(404, 'Ressource inconnue : tasks, phases, features, issues, requests, locations, github, memory, recall, sessions, memory-quality, activity');
   }
 }));
+ai.get('/memory/:id', wrap((req) => { const d = detail(id(req.params.id)); return d; }));
 ai.post('/projects/:id/locations/check', wrap((req) => checkProject(id(req.params.id), ACTOR).map((l) => ({ id: l.id, path: l.path, status: l.status, last_modified: l.last_modified, git: l.git }))));
 ai.post('/projects/:id/locations/compare', wrap(async (req) => compareLocations(id(req.params.id), req.body, ACTOR)));
 ai.post('/projects/:id/location-reports', wrap((req, res) => { res.status(201); return saveReport(id(req.params.id), req.body, ACTOR); }));
@@ -314,10 +366,14 @@ ai.post('/projects/:id/github/sync', wrap(async (req) => { const pid = id(req.pa
 ai.post('/sync', wrap((req) => {
   const b = SyncBody.parse(req.body);
   const out: any = b.ops.length ? applyOps(b.project_id, b.ops, { dryRun: b.dry_run }) : (getProject(b.project_id), { ok: true, applied: 0, results: [] });
-  if (!b.dry_run) out.session_id = recordSync(b.project_id, b.agent ?? 'claude-code', b.ops.length, { sessionId: b.session_id, end: b.end_session, summary: b.summary });
+  if (!b.dry_run) {
+    out.session_id = recordSync(b.project_id, b.agent ?? 'claude-code', b.ops.length, { sessionId: b.session_id, end: b.end_session, summary: b.summary, info: b.session });
+    const mem = out.results.filter((r: any, i: number) => b.ops[i]?.type === 'memory' && b.ops[i]?.op === 'create' && r.id).map((r: any) => r.id);
+    if (mem.length) run(`UPDATE memory SET session_id=? WHERE id IN (${mem.map(() => '?').join(',')})`, out.session_id, ...mem);
+  }
   return out;
 }));
-ai.get('/ping', (_req, res) => { res.json({ app: 'project-hub', version: APP_VERSION, api_version: API_VERSION, token_path: TOKEN_PATH, help: '/api/ai/help' }); });
+ai.get('/ping', (_req, res) => { res.json({ app: 'project-hub', version: APP_VERSION, api_version: API_VERSION, capabilities: ['sessions', 'memory', 'compact-context'], token_path: TOKEN_PATH, help: '/api/ai/help' }); });
 ai.post('/requests', wrap((req, res) => {
   const { project_id, ...rest } = z.object({ project_id: z.number().int().positive() }).passthrough().parse(req.body);
   res.status(201); return requestOut(requests.create(project_id, rest, ACTOR));

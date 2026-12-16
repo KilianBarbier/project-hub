@@ -4,12 +4,20 @@ Base : http://127.0.0.1:4317/api/ai · JSON UTF-8 · En-tête requis : \`Authori
 
 ## Lire (le moins de tokens possible)
 - GET /projects → liste compacte {id, name, status, progress, health, next, paths[]} (retrouver le projet via un de ses emplacements)
-- GET /context/{id} → résumé utile au travail : objectif, état, phases, 12 prochaines tâches, fonctionnalités non validées, problèmes ouverts, demandes, bloquants de publication, activité récente. **Commencer par là.**
+- GET /context/{id}?compact=1 → **contexte minimal (≈1-2 Ko), à utiliser en début de session** : état, travail en cours, 5 prochaines tâches, blocages, 3 décisions récentes, sujets en mémoire, points d'attention.
+- GET /context/{id} → contexte complet (listes entières : phases, tâches, fonctionnalités, problèmes, demandes, emplacements, GitHub, activité).
 - GET /projects/{id}/{tasks|phases|features|issues|requests|locations|location-reports|activity} → détail, seulement si nécessaire.
 
+## Mémoire (décisions, connaissances, mémoire du projet) — à la demande
+- GET /projects/{id}/recall?q=… → rappel ciblé et compact : mémoire + tâches, fonctionnalités, problèmes et sessions passées qui parlent du sujet (recherche insensible aux accents).
+- GET /projects/{id}/memory?q=&kind=&topic=&status= → lignes compactes {id, kind, topic, title, trust, status, stale, why}. GET /memory/{id} → détail : provenance, preuves, sources d'une synthèse, contradictions, historique.
+- GET /projects/{id}/memory-quality → contradictions, doublons probables, informations anciennes ou jamais vérifiées. GET /projects/{id}/sessions → synthèses des sessions.
+- Écrire via /sync, \`type: "memory"\` : create {kind: project|decision|knowledge, title, source: user|code|inference|test, topic, body, rationale (requis pour decision), alternatives, files, evidence (requis si source test), confidence, feature_id, supersedes[], conflicts_with[]} ; update {champs, verified: true + evidence, status: "invalid" + reason, conflicts_with[]}.
+- \`trust\` : validated (utilisateur) > tested > observed (code) > stated (utilisateur, non validé) > inferred. Valider ou supprimer : interface seulement. Information validée : non modifiable par un agent (signaler une contradiction). Secrets refusés.
+
 ## Sessions et reprise
-- GET /ping (public) → version, api_version. GET /context/{id}?start=1&agent=claude-code ouvre une session ; le contexte contient alors \`session_id\` et \`recovery\` (session précédente interrompue ou non, dernière synchro, tâches restées en cours, fichiers modifiés depuis, modifications non commitées, \`actions\`).
-- /sync accepte \`end_session\`: true et \`summary\` pour fermer la session (un lot vide est permis dans ce cas). Ne jamais conclure seul qu'une tâche restée en cours est finie ou abandonnée.
+- GET /ping (public) → version, api_version, capabilities. GET /context/{id}?start=1&agent=claude-code ouvre une session ; le contexte contient alors \`session_id\` et \`recovery\` (session précédente interrompue ou non, dernière synchro, tâches restées en cours, fichiers modifiés depuis, modifications non commitées, \`actions\`).
+- \`&goal=…\` au démarrage ; /sync accepte \`session\`: {goal, done, remaining, files, tests, next_action} (reprise structurée), \`end_session\`: true et \`summary\` pour fermer la session (un lot vide est permis dans ce cas). Ne jamais conclure seul qu'une tâche restée en cours est finie ou abandonnée.
 
 ## Écrire : POST /sync (un seul appel, transaction tout-ou-rien)
 \`\`\`json

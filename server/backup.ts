@@ -67,7 +67,7 @@ export function autoBackup() {
 }
 
 export function exportAll() {
-  const tables = ['projects', 'phases', 'tasks', 'task_deps', 'features', 'issues', 'requests', 'maturity', 'proposals', 'activity', 'locations', 'location_reports', 'gh_repos', 'gh_links']; // jamais github_account ni gh_cache
+  const tables = ['projects', 'phases', 'tasks', 'task_deps', 'features', 'issues', 'requests', 'maturity', 'proposals', 'activity', 'locations', 'location_reports', 'gh_repos', 'gh_links', 'memory', 'agent_sessions']; // jamais github_account ni gh_cache
   return { app: 'project-hub', version: 1, exported_at: new Date().toISOString(), data: Object.fromEntries(tables.map((t) => [t, all(`SELECT * FROM ${t}`)])) };
 }
 

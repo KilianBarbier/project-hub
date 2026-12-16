@@ -16,11 +16,11 @@ Le fichier peut contenir soit une liste d'opérations, soit l'objet complet. `ph
 ]}
 ```
 
-- `op` : `create`, `update`, `note`, `deps`, `maturity`, `analysis`. `type` : `phase` (update seulement), `task`, `feature`, `issue`, `request`, `location`, `github_link`, `project`.
+- `op` : `create`, `update`, `note`, `deps`, `maturity`, `analysis`. `type` : `phase` (update seulement), `task`, `feature`, `issue`, `request`, `location`, `github_link`, `project`, `memory` (voir `memory.md`).
 - `ref` nomme un élément créé ; `"$ref"` le réutilise plus loin dans le même lot.
 - `reason` : pourquoi (gardé dans l'historique). `evidence` : la vérification réellement faite (voir `evidence-rules.md`).
 - Transaction tout-ou-rien : en cas d'erreur, rien n'est écrit et le message désigne l'opération fautive (`index`). Corriger et renvoyer tout le lot.
-- `--dry-run` valide sans écrire. `--end --summary "…"` ferme la session : la suivante saura qu'elle s'est terminée proprement.
+- `--dry-run` valide sans écrire. `--end --summary "…"` ferme la session. Synthèse de reprise : `--goal --done --remaining --next --files --tests` (ou `"session": {…}` dans le fichier).
 - Valeurs : task.status `todo|in_progress|waiting|blocked|done` · feature.status `not_started|in_progress|implemented|to_test|tested|validated|partial|broken` · issue.kind `bug|security|debt|performance|ux|investigate` · issue.status `identified|to_analyze|fixing|fixed|verified|closed` · severity `minor|moderate|major|critical` · priority `low|medium|high|critical`.
 - Liste complète et cas particuliers : `ph.py api-help`.
 

@@ -18,7 +18,7 @@ const PH = path.resolve('skill/project-hub/scripts/ph.py');
 const PY = process.platform === 'win32' ? 'python' : 'python3';
 let srv: ChildProcess | null = null;
 
-const env = { ...process.env, PH_DATA_DIR: dataDir, PH_PORT: String(PORT), CLAUDE_CONFIG_DIR: claude, PH_DISCOVERY: DISC };
+const env = { ...process.env, PH_DATA_DIR: dataDir, PH_PORT: String(PORT), CLAUDE_CONFIG_DIR: claude, PH_DISCOVERY: DISC, PH_QUEUE_DIR: path.join(root, 'queue') };
 const call = async (m: string, u: string, b?: unknown) => {
   const r = await fetch(BASE + u, { method: m, body: b === undefined ? undefined : JSON.stringify(b), headers: { 'content-type': 'application/json' } });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -46,14 +46,14 @@ test('état initial : non installé, compatible, chemin Claude détecté', async
   const s = (await call('GET', '/skill')).body;
   assert.equal(s.installed, false);
   assert.equal(s.target, SKILL);
-  assert.equal(s.available_version, '1.0.0');
+  assert.equal(s.available_version, '1.1.0');
   assert.equal(s.compatibility.ok, true, JSON.stringify(s.compatibility));
 });
 
 test('installation : fichiers copiés, manifeste, aucun secret dans le skill', async () => {
   const r = await call('POST', '/skill/install', {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.installed_version, '1.0.0');
+  assert.equal(r.body.installed_version, '1.1.0');
   for (const f of ['SKILL.md', 'scripts/ph.py', 'references/evidence-rules.md']) assert.ok(existsSync(path.join(SKILL, f)), f);
   const token = readFileSync(path.join(dataDir, 'token.txt'), 'utf8').trim();
   const all = spawnSync(process.platform === 'win32' ? 'findstr' : 'grep', process.platform === 'win32' ? ['/s', '/m', token, path.join(SKILL, '*')] : ['-rl', token, SKILL], { encoding: 'utf8' });
@@ -97,6 +97,11 @@ test('skill du même nom non géré : refusé sans « remplacer »', async () =>
 });
 
 /* ── Client ph.py ── */
+test('ph.py doctor : serveur compatible avec la mémoire', async () => {
+  // sert aussi de garde : un Project Hub trop ancien est signalé (capacité « memory » absente)
+  const r = await call('GET', '/ai/ping');
+  assert.ok(r.body.capabilities.includes('memory'));
+});
 test('ph.py doctor : découverte, serveur, jeton, projet du dossier courant (UTF-8)', async () => {
   pid = (await call('POST', '/projects', { name: 'Projet accentué éàü', path: PROJ })).body.id;
   const sub = path.join(PROJ, 'src'); mkdirSync(sub, { recursive: true });
@@ -119,7 +124,8 @@ test('ph.py context --start : contexte compact, session ouverte, reprise vide', 
   assert.ok(r.json.session_id);
   assert.equal(r.json.project.name, 'Projet accentué éàü');
   assert.equal(r.json.recovery.previous_session, undefined);
-  assert.ok(r.json.next_tasks.some((t: any) => t.id === task));
+  assert.ok(r.json.next.some((t: string) => t.startsWith(`#${task} `)));
+  assert.ok(r.stdout.length < 2500, `contexte initial ${r.stdout.length} o`);
 });
 
 test('ph.py set : statut mis à jour et vérifié ; règle de preuve imposée par le serveur', () => {
@@ -137,7 +143,7 @@ test('reprise : session interrompue détectée, tâche en cours signalée, rien 
   const r = ph(['context', '--start']);
   const rec = r.json.recovery;
   assert.equal(rec.previous_session.interrupted, true);
-  assert.ok(rec.tasks_in_progress.some((t: string) => t.includes(`#${task}`)));
+  assert.ok(r.json.in_progress.some((t: string) => t.includes(`#${task}`)));
   assert.ok(rec.actions.some((a: string) => /ne s'est pas terminée/.test(a)));
   const t = ph(['get', 'tasks', '--open']).json.find((x: any) => x.id === task);
   assert.equal(t.status, 'in_progress', 'aucun statut changé automatiquement');
@@ -218,4 +224,33 @@ test('découverte : jamais écrite pour une instance PH_DATA_DIR sans PH_DISCOVE
   assert.equal(d.token, undefined);
   const r = spawnSync(process.execPath, ['--import', 'tsx', '-e', "import('./server/discovery.ts').then(m=>console.log(String(m.DISCOVERY_PATH)))"], { env: { ...process.env, PH_DATA_DIR: dataDir, PH_DISCOVERY: '' }, encoding: 'utf8' });
   assert.match(r.stdout, /^(null|)\s*$/m);
+});
+
+test('ph.py mémoire : remember, recall, show ; doublon signalé', () => {
+  const a = ph(['remember', 'decision', 'Export en CSV plutôt qu’en XLSX', '--source', 'user', '--topic', 'export', '--why', 'Aucune dépendance, lisible partout']);
+  assert.equal(a.code, 0, a.stdout);
+  const bad = ph(['remember', 'decision', 'Sans raison', '--source', 'inference']);
+  assert.equal(bad.code, 1);
+  const r = ph(['recall', 'pourquoi le format CSV ?']);
+  assert.equal(r.json.memory[0].id, a.json.id);
+  assert.match(r.json.memory[0].why, /Aucune dépendance/);
+  const s = ph(['show', String(a.json.id)]);
+  assert.equal(s.json.trust, 'stated');
+  const dup = ph(['remember', 'decision', 'Export en CSV plutôt qu’en XLSX (rappel)', '--source', 'code', '--why', 'vu dans le code']);
+  assert.ok(dup.json.similar?.length, dup.stdout);
+});
+
+test('Project Hub indisponible : rien n’est perdu, envoi à la session suivante', async () => {
+  await stop();
+  const q = ph(['remember', 'knowledge', 'Le séparateur « ; » est requis pour Excel français', '--source', 'test', '--evidence', 'ouvert dans Excel FR', '--topic', 'export']);
+  assert.equal(q.code, 1);
+  assert.ok(q.json.details.queued, q.stdout);
+  const s = ph(['sync', '-', '--done', 'Séparateur corrigé', '--next', 'Tester avec LibreOffice'], { input: JSON.stringify([{ op: 'note', data: { text: 'hors ligne' } }]) });
+  assert.ok(s.json.details.queued);
+  await start();
+  const c = ph(['context', '--start']);
+  assert.equal(c.json.queue_flushed.length, 2, c.stdout);
+  assert.ok(c.json.queue_flushed.every((x: any) => x.ok));
+  assert.ok(ph(['recall', 'séparateur excel']).json.memory.some((m: any) => /séparateur/.test(m.title)));
+  assert.equal(ph(['flush']).json.still_queued, 0);
 });

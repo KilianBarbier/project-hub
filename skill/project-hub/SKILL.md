@@ -1,72 +1,42 @@
 ---
 name: project-hub
-description: Suit un projet logiciel dans Project Hub, l'application locale de l'utilisateur (roadmap, tâches, fonctionnalités, bugs, demandes, emplacements, GitHub). À utiliser au début de toute session de développement dans un dossier de projet, pour reprendre là où on en était, puis en fin de session pour déclarer le travail réellement fait et vérifié. À utiliser aussi quand l'utilisateur parle de sa roadmap, de ses tâches, de Project Hub, ou demande d'importer un projet.
+description: Mémoire et suivi des projets logiciels de l'utilisateur dans Project Hub (application locale). À utiliser au début de toute session de développement dans un dossier de projet, quand une décision, un choix ou un problème passé peut compter (« pourquoi », « déjà vu », « où en est »), et en fin de session pour déclarer le travail réellement fait et vérifié. Aussi quand l'utilisateur parle de roadmap, de tâches, de Project Hub, ou d'importer un projet.
 license: Propriétaire (usage personnel)
-compatibility: Nécessite Project Hub lancé sur cette machine et Python 3.8 ou plus récent. Aucune dépendance Python externe.
+compatibility: Project Hub lancé sur cette machine, Python 3.8+. Aucune dépendance externe. Le travail continue si Project Hub est arrêté.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   requires-api: "2"
 ---
 
 # Project Hub
 
-Project Hub est la mémoire du projet : il dit où on en est, ce qui reste à faire et ce qui a été prouvé. Le lire évite de relire tout le code et de reposer des questions déjà tranchées. Le serveur applique lui-même les règles (preuves, statuts réservés à l'utilisateur) : ne jamais chercher à les contourner.
+Project Hub garde la mémoire du projet ; on la **consulte à la demande** au lieu de relire code et documents. Le serveur impose les règles (preuves, droits de l'utilisateur) : ne pas chercher à les contourner.
 
-Tout passe par `scripts/ph.py` (sortie JSON, UTF-8). Le chemin est relatif à ce dossier de skill :
+Commande : `python <dossier-du-skill>/scripts/ph.py <commande>` (`py` sous Windows si besoin). Sortie JSON. Le jeton est trouvé seul : ne jamais le lire ni l'afficher.
 
-```
-python <dossier-du-skill>/scripts/ph.py <commande>
-```
-Sous Windows, `py` remplace `python` si besoin. Le jeton est trouvé automatiquement : ne jamais le lire, l'afficher ni le demander.
+## Début de session
 
-## Début de session (une fois, sans questionnaire)
+`ph.py context --start --goal "objectif en une phrase"` : contexte minimal (état, travail en cours, blocages, décisions récentes, sujets en mémoire) et ouverture de session.
+- `recovery` signale une session interrompue (objectif, reste à faire, prochaine action) : **proposer** une régularisation, ne jamais conclure seul qu'une tâche est finie ou abandonnée.
+- `attention` : à traiter ou signaler (emplacements, contradictions, propositions en attente).
+- Erreur réseau : le dire en une ligne et travailler normalement. Dossier non suivi : `ph.py projects`, ou proposer un import (`references/project-import.md`).
 
-1. `ph.py doctor` — Project Hub répond-il, et quel projet correspond au dossier courant ? Si le serveur ne répond pas : le dire en une ligne (« lancer Project Hub.cmd ») et continuer le travail sans lui.
-2. `ph.py context --start` — contexte compact du projet trouvé + ouverture d'une session. Lire en priorité :
-   - `recovery` : session précédente interrompue, tâches restées en cours, fichiers modifiés depuis la dernière synchro. Présenter les incohérences et **proposer** une régularisation ; ne jamais conclure seul qu'une tâche est finie ou abandonnée.
-   - `next_tasks`, `state.signals`, `maturity_blockers` : les priorités.
-   - `locations` / `location_actions` : dossiers du projet et rôles **confirmés**. Ne travailler que dans la source principale confirmée ; si aucune n'est confirmée, demander où travailler. Détails : `references/multi-location.md`.
-   - `github` (si présent) : commits, PR, issues, `signals`. Voir `references/github.md`.
-   - `requests` : demandes de chantier à analyser (`references/worksite-requests.md`).
-3. Si la demande de l'utilisateur est claire, commencer. Ne demander une précision que si le contexte ne permet pas de choisir.
+## Pendant
 
-Si aucun projet ne correspond au dossier : proposer de l'importer (`references/project-import.md`), sans le faire d'office.
+- Avant de trancher ou de toucher un module : `ph.py recall "sujet"` (décisions, connaissances, problèmes, sessions passées, avec leur fiabilité). `ph.py show ID` pour le détail et les preuves.
+- Tâche réellement commencée : `ph.py set task ID in_progress`. Le reste attend la fin.
+- Changement de roadmap : `ph.py propose fichier.json` (l'utilisateur valide).
 
-## Pendant la session
+## Fin de session : une seule synchro
 
-- En commençant vraiment une tâche : `ph.py set task <id> in_progress`.
-- Bloqué : `ph.py set task <id> blocked --reason "…"`.
-- Le reste (bugs trouvés, fonctionnalités, notes) se garde pour la synchro de fin, sauf changement important. Pas une requête par petite action.
-- Un besoin nouveau qui change la roadmap (phase, découpage, décision produit) : `ph.py propose fichier.json` — l'utilisateur valide dans l'interface.
+`ph.py sync fin.json --end --summary "…" --done "…" --remaining "…" --next "…" --files "…"`
+Le lot porte les statuts, problèmes trouvés, et ce qui mérite d'être retenu (`type: memory`). Format : `references/sync-format.md`. Mémoire : `references/memory.md`. Vérifier `verification` dans la réponse.
 
-## Fin de session (une seule synchro)
+## Règles
 
-Écrire les opérations dans un fichier JSON (évite les problèmes de guillemets sous Windows), puis :
+- Code écrit ≠ terminé : `implemented` → `to_test` → `tested` (preuve) → `validated` (l'utilisateur). Preuve = ce qui a **réellement** été exécuté et observé (`references/evidence-rules.md`) ; ne jamais en inventer.
+- Mémoire : indiquer la source vraie (`user`, `code`, `inference`, `test`) ; une déduction reste une déduction. Jamais de secret.
+- Réservé à l'utilisateur : valider, supprimer, publier, archiver, accepter une demande, créer une phase, confirmer un rôle d'emplacement. Une information validée ne se modifie pas : signaler la contradiction.
+- `ok:false` : lire `error` et `hint`. 403 = règle métier. Hors ligne, les écritures partent en file et sont renvoyées au prochain `context --start`.
 
-```
-ph.py sync fin.json --dry-run      # si le lot est gros
-ph.py sync fin.json --end --summary "Ce qui a été fait, en une ou deux phrases"
-```
-Le lot contient les statuts des tâches travaillées, les fonctionnalités, les problèmes découverts (avec `plain` compréhensible par un non-spécialiste) et une `note` de session. La sortie indique `verification` : vérifier que chaque statut a bien été enregistré. Format et exemples : `references/sync-format.md`.
-
-## Statuts et preuves (le serveur les impose)
-
-- Code écrit ≠ terminé. Fonctionnalité : `implemented` → `to_test` → `tested` → `validated`. Après avoir codé : `implemented` ou `to_test`.
-- `evidence` obligatoire pour : fonctionnalité `tested`/`validated`, problème `verified`/`closed`, tâche `done` avec `criteria_met`, maturité `validated`. La preuve décrit ce qui a **réellement** été exécuté et observé. Règles détaillées : `references/evidence-rules.md`.
-- Jamais : inventer une preuve, déclarer un test réussi sans l'avoir lancé, confondre « compile » et « fonctionne ».
-- Réservé à l'utilisateur : `ready`/`released`, archiver, supprimer, accepter ou planifier une demande, créer une phase, confirmer un rôle d'emplacement, retirer un lien GitHub. Une modification d'un statut déjà `validated`/`verified` se demande d'abord à l'utilisateur.
-
-## Erreurs
-
-`ph.py` renvoie `{"ok": false, "error": …, "hint": …}` et un code de sortie non nul. 403 = règle métier (lire le message : preuve manquante, action réservée → proposition). 401 = jeton refusé (Project Hub a pu être réinstallé : relancer `doctor`). Serveur injoignable en fin de session : écrire le lot dans un fichier, le signaler à l'utilisateur et le renvoyer à la session suivante.
-
-## Références (à lire seulement si nécessaire)
-
-- `references/sync-format.md` — opérations du lot, références `$ref`, exemples complets.
-- `references/evidence-rules.md` — quelle preuve pour quel statut.
-- `references/multi-location.md` — emplacements, rôles, comparaison.
-- `references/github.md` — dépôts, liens roadmap, divergences.
-- `references/worksite-requests.md` — analyser une demande de chantier.
-- `references/project-import.md` — importer un projet existant.
-- `references/claude-code.md` — spécificités Claude Code (CLAUDE.md, installation).
-- Référence complète de l'API : `ph.py api-help`.
+Autres références (seulement si le sujet se présente) : `multi-location.md`, `github.md`, `worksite-requests.md`, `claude-code.md` ; API complète : `ph.py api-help`.
