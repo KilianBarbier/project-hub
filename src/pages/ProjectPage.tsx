@@ -1,12 +1,11 @@
 import { BookOpen } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { NavLink, Route, Routes, useNavigate, useParams, Navigate } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { useQuery, invalidate } from '../lib/hooks';
 import { HEALTH, PROJECT_STATUS, projectTone, RELEASE_STAGE, releaseTone, label } from '../lib/status';
 import { ErrorState, Skeleton, Empty, useToast, Modal } from '../components/ui';
 import { ProjectForm } from '../components/ProjectForm';
-import { Overview } from './project/Overview';
 import { OverviewNext } from './project/OverviewNext';
 import { display } from './NewUI';
 import { History } from './project/History';
@@ -40,8 +39,6 @@ export function ProjectPage() {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const toast = useToast();
   const nav = useNavigate();
-  // Aperçu du nouveau style : /p/:id/apercu (l'onglet Vue d'ensemble actuel reste inchangé).
-  const preview = useLocation().pathname.endsWith('/apercu');
 
   if (error) return (error as ApiError).status === 404
     ? <Empty title="Projet introuvable" action={<button className="btn" onClick={() => nav('/')}>Retour à l'accueil</button>}>Il a peut-être été supprimé.</Empty>
@@ -60,7 +57,7 @@ export function ProjectPage() {
 
   return (
     <div className="anim-in">
-      <header className={`border-b border-line ${preview ? 'bg-bg' : 'bg-surface'}`}>
+      <header className={`border-b border-line bg-bg`}>
         <div className="max-w-[1320px] mx-auto px-8 max-[900px]:px-4 pt-6">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -106,8 +103,8 @@ export function ProjectPage() {
 
       <div className="max-w-[1320px] mx-auto px-8 py-6 max-[900px]:px-4">
         <Routes>
-          <Route index element={<Overview p={p} />} />
-          <Route path="apercu" element={<OverviewNext p={p} />} />
+          <Route index element={<OverviewNext p={p} />} />
+          <Route path="apercu" element={<Navigate to={`/p/${p.id}`} replace />} />
           <Route path="roadmap" element={<Roadmap pid={p.id} />} />
           <Route path="features" element={<Features pid={p.id} />} />
           <Route path="issues" element={<Issues pid={p.id} />} />
