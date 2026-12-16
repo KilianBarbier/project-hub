@@ -10,6 +10,7 @@ import { QuickAdd } from './pages/project/Requests';
 import { Proposals } from './pages/Proposals';
 import { Settings } from './pages/Settings';
 import { RestartButton } from './components/Restart';
+import { KabeLogo } from './components/KabeLogo';
 
 export function App() {
   const [creating, setCreating] = useState(false);
@@ -36,7 +37,8 @@ export function App() {
     <div className="h-full grid grid-cols-[232px_1fr] max-[900px]:grid-cols-[1fr]">
       <aside className="border-r border-line bg-sunken flex flex-col min-h-0 max-[900px]:hidden">
         <div className="h-[52px] px-4 flex items-center gap-2 border-b border-line">
-          <Mark />
+          <KabeLogo height={15} />
+          <span className="w-px h-4 bg-line-strong" aria-hidden />
           <span className="font-[family-name:var(--font-display)] font-bold tracking-[-0.02em]">Project Hub</span>
         </div>
         <nav className="p-2 space-y-px">
@@ -73,7 +75,7 @@ export function App() {
 
       <main className="min-w-0 overflow-y-auto">
         <div className="hidden max-[900px]:flex items-center gap-2 h-[48px] px-4 border-b border-line bg-sunken sticky top-0 z-10">
-          <NavLink to="/" aria-label="Vue d'ensemble"><Mark /></NavLink>
+          <NavLink to="/" aria-label="Vue d'ensemble"><KabeLogo height={14} /></NavLink>
           <select className="select !h-[30px] !w-auto max-w-[50vw]" aria-label="Aller au projet"
             value={location.pathname.match(/^\/p\/(\d+)/)?.[1] ?? ''}
             onChange={(e) => nav(e.target.value ? `/p/${e.target.value}` : '/')}>
@@ -110,14 +112,6 @@ function SideLink({ to, end, children }: { to: string; end?: boolean; children: 
   );
 }
 
-function Mark() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-      <rect x="1" y="1" width="16" height="16" rx="4" fill="var(--brand)" />
-      <path d="M5 12V6M9 12V8M13 12V4.5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 function QuickRequest({ open, onClose, projects }: { open: boolean; onClose: () => void; projects: any[] }) {
   const m = location.pathname.match(/^\/p\/(\d+)/);
