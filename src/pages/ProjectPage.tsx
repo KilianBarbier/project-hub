@@ -86,7 +86,7 @@ export function ProjectPage() {
           <nav className="flex gap-0.5 mt-5 mb-4 p-1 w-fit max-w-full rounded-xl bg-sunken border border-line overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
             {TABS.map((t) => (
               <NavLink key={t.to} to={t.to ? `/p/${p.id}/${t.to}` : `/p/${p.id}`} end
-                className={({ isActive }) => `px-3 py-1.5 rounded-lg text-[13.5px] whitespace-nowrap transition-colors ${isActive ? 'bg-text text-bg font-semibold' : 'text-text-2 hover:text-text hover:bg-hover'}`}>
+                className={({ isActive }) => `px-3 py-1.5 rounded-lg text-[13.5px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:underline underline-offset-4 ${isActive ? 'bg-text text-bg font-semibold' : 'text-text-2 hover:text-text hover:bg-hover'}`}>
                 {t.label}
                 {t.to === 'issues' && p.summary.issues.open > 0 && <span className="num text-[11.5px] opacity-60 ml-1.5">{p.summary.issues.open}</span>}
                 {t.to === 'requests' && p.summary.new_requests > 0 && <span className="num text-[11.5px] text-brand font-semibold ml-1.5">{p.summary.new_requests}</span>}
