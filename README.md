@@ -12,7 +12,7 @@
 Un tableau de bord local pour suivre l'avancement **réel** de projets logiciels développés avec Claude Code : ce qui est codé, ce qui est testé, ce que vous avez validé.
 
 ![Statut](https://img.shields.io/badge/statut-usage%20personnel-d1531f)
-![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%C2%B7%20local-0078d4)
+![Type](https://img.shields.io/badge/type-app%20web%20locale-0078d4)
 ![Stack](https://img.shields.io/badge/stack-React%2019%20%C2%B7%20Express%20%C2%B7%20SQLite-555)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A5%2022.5-2e7d32)
 ![GitHub](https://img.shields.io/badge/GitHub-lecture%20seule-24292f)
@@ -42,7 +42,7 @@ Un tableau de bord local pour suivre l'avancement **réel** de projets logiciels
 
 ## Démarrage rapide
 
-1. Double-cliquez sur **`Project Hub.cmd`**.
+1. Double-cliquez sur **`Project Hub.cmd`** (Windows) ou lancez `npm install && npm run build && npm start`.
 2. Le navigateur s'ouvre sur **http://127.0.0.1:4317**.
 3. Cliquez **Nouveau projet**, ou **Importer un projet existant** pour qu'un agent le décrive à partir de son dossier.
 
@@ -93,7 +93,7 @@ L'icône à gauche des onglets ouvre le **README** du dépôt GitHub, en mode *L
 | <kbd>D</kbd> | Nouvelle demande, depuis n'importe quel écran |
 | <kbd>G</kbd> | Retour à la vue d'ensemble |
 
-Le thème clair ou sombre suit celui de Windows.
+Le thème clair ou sombre suit celui du système.
 
 ---
 
@@ -134,7 +134,7 @@ py "$HOME\.claude\skills\project-hub\scripts\ph.py" sync fin.json --end --summar
 
 ## GitHub
 
-Dans **Données et intégration → GitHub**, collez un jeton *fine-grained* avec les permissions **en lecture seule** (Contents, Issues, Pull requests, Actions ; Metadata est ajouté d'office). Le jeton est chiffré par Windows (DPAPI) et n'est jamais affiché ensuite.
+Dans **Données et intégration → GitHub**, collez un jeton *fine-grained* avec les permissions **en lecture seule** (Contents, Issues, Pull requests, Actions ; Metadata est ajouté d'office). Le jeton est chiffré (DPAPI sous Windows, AES-256 ailleurs) et n'est jamais affiché ensuite.
 
 Project Hub lit les dépôts, l'activité, les issues, les PR et le README, images des dépôts privés comprises. Il **n'écrit jamais** sur GitHub. Le bouton *Enregistrer sur GitHub* de l'éditeur de README copie le texte et ouvre l'éditeur de GitHub : c'est vous qui enregistrez.
 
@@ -161,7 +161,7 @@ Dans **Données et intégration** : sauvegarder, restaurer (une sauvegarde de l'
 - Le serveur n'écoute que sur **127.0.0.1** et vérifie les en-têtes `Host` et `Origin` : une page web ouverte dans votre navigateur ne peut pas l'atteindre.
 - L'API des agents exige le jeton local ; il n'apparaît jamais dans les journaux.
 - La mémoire refuse tout ce qui ressemble à un secret (jetons, clés d'API, clés privées).
-- Le jeton GitHub est chiffré avec DPAPI, lié à votre session Windows.
+- Le jeton GitHub est chiffré : DPAPI lié à votre session sous Windows, AES-256-GCM avec une clé locale ailleurs.
 
 ---
 
