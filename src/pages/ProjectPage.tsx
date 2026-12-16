@@ -7,9 +7,19 @@ import { Status, ErrorState, Skeleton, Empty, useToast, Modal } from '../compone
 import { ProjectForm } from '../components/ProjectForm';
 import { Overview } from './project/Overview';
 import { History } from './project/History';
+import { Roadmap } from './project/Roadmap';
+import { Features } from './project/Features';
+import { Issues } from './project/Issues';
+import { Requests } from './project/Requests';
+import { Maturity } from './project/Maturity';
 
 const TABS = [
   { to: '', label: "Vue d'ensemble" },
+  { to: 'roadmap', label: 'Roadmap' },
+  { to: 'features', label: 'Fonctionnalités' },
+  { to: 'issues', label: 'Problèmes' },
+  { to: 'requests', label: 'Demandes' },
+  { to: 'maturity', label: 'Maturité' },
   { to: 'history', label: 'Historique' },
 ];
 
@@ -67,9 +77,11 @@ export function ProjectPage() {
           </div>
           <nav className="flex gap-1 mt-5 -mb-px overflow-x-auto" aria-label="Sections du projet">
             {TABS.map((t) => (
-              <NavLink key={t.to} to={t.to} end
+              <NavLink key={t.to} to={t.to ? `/p/${p.id}/${t.to}` : `/p/${p.id}`} end
                 className={({ isActive }) => `px-2.5 pb-2.5 pt-1 text-[13.5px] border-b-2 whitespace-nowrap transition-colors ${isActive ? 'border-[var(--text)] text-text font-medium' : 'border-transparent text-text-2 hover:text-text'}`}>
                 {t.label}
+                {t.to === 'issues' && p.summary.issues.open > 0 && <span className="num text-[11.5px] text-text-3 ml-1.5">{p.summary.issues.open}</span>}
+                {t.to === 'requests' && p.summary.new_requests > 0 && <span className="num text-[11.5px] text-accent ml-1.5">{p.summary.new_requests}</span>}
               </NavLink>
             ))}
           </nav>
@@ -79,6 +91,11 @@ export function ProjectPage() {
       <div className="max-w-[1320px] mx-auto px-8 py-6 max-[900px]:px-4">
         <Routes>
           <Route index element={<Overview p={p} />} />
+          <Route path="roadmap" element={<Roadmap pid={p.id} />} />
+          <Route path="features" element={<Features pid={p.id} />} />
+          <Route path="issues" element={<Issues pid={p.id} />} />
+          <Route path="requests" element={<Requests pid={p.id} />} />
+          <Route path="maturity" element={<Maturity p={p} />} />
           <Route path="history" element={<History pid={p.id} />} />
         </Routes>
       </div>

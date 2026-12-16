@@ -22,3 +22,9 @@ export function useQuery<T = any>(url: string | null) {
   useEffect(() => { listeners.add(load); return () => { listeners.delete(load); }; }, [load]);
   return { data, error, loading, reload: load };
 }
+
+// Données modifiées par Claude via l'API : rafraîchir au retour sur la fenêtre et périodiquement.
+if (typeof window !== 'undefined') {
+  window.addEventListener('focus', invalidate);
+  setInterval(() => { if (document.visibilityState === 'visible') invalidate(); }, 15000);
+}

@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, createContext, useContext, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 
 /* ── Statuts ──
    Un point coloré + libellé. Couleur seulement si porteuse d'information. */
@@ -54,13 +55,17 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const dialogs = document.querySelectorAll('[role=dialog]');
+      if (dialogs[dialogs.length - 1] === ref.current) onClose(); // seule la modale du dessus se ferme
+    };
     window.addEventListener('keydown', onKey);
     setTimeout(() => ref.current?.querySelector<HTMLElement>('input,textarea,select,button')?.focus(), 0);
     return () => { window.removeEventListener('keydown', onKey); prev?.focus(); };
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-[color-mix(in_srgb,var(--text)_28%,transparent)]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
         className="anim-in w-full bg-surface border border-line rounded-[8px] shadow-[0_16px_48px_-12px_rgba(0,0,0,.25)]" style={{ maxWidth: width }}>
@@ -68,7 +73,8 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
         <div className="px-5 pb-4 max-h-[60vh] overflow-y-auto">{children}</div>
         {footer && <div className="px-5 py-3 border-t border-line flex justify-end gap-2 bg-sunken rounded-b-[8px]">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
