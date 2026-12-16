@@ -13,6 +13,7 @@ import { Issues } from './project/Issues';
 import { Requests } from './project/Requests';
 import { Maturity } from './project/Maturity';
 import { Locations } from './project/Locations';
+import { GitHub } from './project/GitHub';
 
 const TABS = [
   { to: '', label: "Vue d'ensemble" },
@@ -22,6 +23,7 @@ const TABS = [
   { to: 'requests', label: 'Demandes' },
   { to: 'maturity', label: 'Maturité' },
   { to: 'locations', label: 'Emplacements' },
+  { to: 'github', label: 'GitHub' },
   { to: 'history', label: 'Historique' },
 ];
 
@@ -99,6 +101,7 @@ export function ProjectPage() {
           <Route path="requests" element={<Requests pid={p.id} />} />
           <Route path="maturity" element={<Maturity p={p} />} />
           <Route path="locations" element={<Locations pid={p.id} />} />
+          <Route path="github" element={<GitHub pid={p.id} />} />
           <Route path="history" element={<History pid={p.id} />} />
         </Routes>
       </div>

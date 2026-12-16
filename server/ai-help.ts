@@ -50,6 +50,14 @@ Base : http://127.0.0.1:4317/api/ai · JSON UTF-8 · En-tête requis : \`Authori
 - Une date de modification ou un commit récent ne prouvent ni la récence de tout le contenu, ni le fonctionnement. Croiser empreintes, Git, versions documentées.
 - Ne jamais déplacer, fusionner, écraser ou supprimer des fichiers d'un emplacement.
 
+## GitHub (lecture seule)
+- Le contexte contient \`github\` si des dépôts sont associés : derniers commits, branches actives, PR ouvertes et récemment fusionnées, issues ouvertes, dernière release, état CI, liens avec la roadmap et \`signals\` (divergences à vérifier). Absent = aucun dépôt.
+- POST /projects/{id}/github/sync → resynchronise (requêtes conditionnelles, peu coûteuses) et renvoie le résumé. GET /projects/{id}/github → données complètes.
+- Relier : {"op":"create","type":"github_link","data":{"repo_id":1,"entity":"task","entity_id":12,"kind":"commit","ref":"a1b2c3d"}}. entity→kind : task→commit|pull|branch · feature→branch|pull|commit · issue→issue|pull|commit · phase→release|tag. Seul l'utilisateur retire un lien.
+- **Un commit, une PR fusionnée ou une issue fermée ne prouvent pas qu'une tâche est terminée ni qu'une fonctionnalité est validée.** Ne jamais changer un statut sur cette seule base : vérifier (tests, exécution, lecture du code), puis déclarer avec \`evidence\`. Pour une fonctionnalité déjà \`validated\` ou un problème \`verified\`/\`closed\`, demander confirmation à l'utilisateur avant toute modification.
+- GitHub n'est pas la source de vérité : un dépôt peut correspondre à plusieurs emplacements (\`location_ids\`), et les modifications locales non commitées comptent (\`locations[].git\`).
+- Aucune écriture sur GitHub depuis Project Hub (pas de push, branche, PR, issue). Ne le faire par ailleurs que sur demande explicite de l'utilisateur.
+
 ## Demandes de chantier
 - POST /requests {project_id, title, description} pour consigner une idée.
 - Analyser : op "analysis" dans /sync → la demande passe « À valider ». L'utilisateur accepte et la transforme en tâches.

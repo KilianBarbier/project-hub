@@ -39,6 +39,12 @@ Un projet peut être réparti sur plusieurs dossiers (code, sauvegardes, corpus,
 - Comparer : `POST /projects/{id}/locations/compare` (SHA-256, fichiers absents/différents, Git). Les dates et les commits ne sont jamais une preuve suffisante de récence ni de fonctionnement : croiser empreintes, Git (y compris modifications non commitées) et versions documentées.
 - Si un dossier pertinent n'est pas suivi, proposer de l'ajouter (op `create` type `location`, rôles seulement proposés).
 
+### GitHub
+Si le projet a des dépôts associés, le contexte contient `github` (commits récents, branches, PR, issues, release, CI, `signals`). Lecture seule.
+- Relier un changement à la roadmap : op `create` type `github_link` (voir `/help`).
+- Une PR fusionnée ou une issue fermée ne rend pas une tâche terminée ni une fonctionnalité validée : vérifier, puis déclarer avec `evidence`. Demander confirmation avant de toucher un statut déjà validé.
+- GitHub n'est pas la source de vérité : tenir compte des modifications locales non commitées des emplacements.
+
 ### Demandes de chantier
 L'utilisateur dépose des idées en texte libre. Pour les analyser : `GET /context/{id}` (champ `requests`), puis op `analysis` dans `/sync` (compréhension, faisabilité, intérêt, difficulté, dépendances, risques, impacts, conflits, mise en œuvre, intégration roadmap, `suggested_tasks`). La demande passe « À valider » ; c'est l'utilisateur qui l'accepte et la transforme en tâches.
 

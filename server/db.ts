@@ -164,6 +164,55 @@ CREATE TABLE IF NOT EXISTS location_reports (
   actor TEXT NOT NULL DEFAULT 'user',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- GitHub (lecture seule). Le jeton est chiffré (DPAPI sous Windows) et n'est jamais renvoyé par l'API.
+CREATE TABLE IF NOT EXISTS github_account (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  login TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  auth_kind TEXT NOT NULL DEFAULT 'token',
+  token_enc TEXT NOT NULL,
+  token_hint TEXT NOT NULL DEFAULT '',
+  scopes TEXT,
+  status TEXT NOT NULL DEFAULT 'ok',
+  connected_at TEXT NOT NULL DEFAULT (datetime('now')),
+  checked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS gh_repos (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  full_name TEXT NOT NULL,
+  html_url TEXT NOT NULL DEFAULT '',
+  default_branch TEXT NOT NULL DEFAULT '',
+  private INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  location_ids TEXT NOT NULL DEFAULT '[]',
+  data TEXT,
+  synced_at TEXT,
+  sync_error TEXT,
+  added_at TEXT NOT NULL DEFAULT (datetime('now')),
+  removed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_gh_repos_project ON gh_repos(project_id);
+CREATE TABLE IF NOT EXISTS gh_links (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  repo_id INTEGER NOT NULL REFERENCES gh_repos(id) ON DELETE CASCADE,
+  entity TEXT NOT NULL,
+  entity_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  actor TEXT NOT NULL DEFAULT 'user',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  removed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_gh_links_project ON gh_links(project_id);
+CREATE TABLE IF NOT EXISTS gh_cache (
+  url TEXT PRIMARY KEY,
+  etag TEXT,
+  body TEXT NOT NULL,
+  fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id, created_at DESC);
 `;
 

@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useQuery, invalidate } from '../lib/hooks';
 import { ago } from '../lib/format';
 import { ErrorState, Skeleton, Modal, useToast } from '../components/ui';
+import { GitHubAccount } from '../components/GitHubAccount';
 
 export function Settings() {
   const { data: backups, error, reload } = useQuery<any[]>('/backups');
@@ -28,7 +29,7 @@ export function Settings() {
     <div className="max-w-[920px] mx-auto px-8 py-7 max-[900px]:px-4 anim-in space-y-10">
       <header>
         <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Données et intégration</h1>
-        <p className="text-text-2 mt-0.5">Sauvegardes, export et connexion avec Claude Code.</p>
+        <p className="text-text-2 mt-0.5">Sauvegardes, export, GitHub et connexion avec Claude Code.</p>
       </header>
 
       <section>
@@ -57,6 +58,8 @@ export function Settings() {
           </ul>
         ) : <p className="text-[13px] text-text-3 border border-line rounded-md bg-surface px-4 py-6 text-center">Aucune sauvegarde pour le moment.</p>}
       </section>
+
+      <GitHubAccount />
 
       <section>
         <h2 className="section-title mb-3">Connexion avec Claude Code</h2>

@@ -9,6 +9,7 @@ import { summarize } from './summary.ts';
 import { getProject, createProject, updateProject, ProjectCreate } from './routes/projects.ts';
 import { phases, tasks, features, issues, requests, setTaskDeps, setAnalysis, setMaturity, tasksWithDeps, requestOut } from './routes/entities.ts';
 import { HELP } from './ai-help.ts';
+import { githubContext, listRepos, listLinks, githubSignals, syncProject, createLink } from './github.ts';
 import { locationsContext, listLocations, createLocation, updateLocation, checkProject, compareLocations, saveReport, getReport, listReports } from './locations.ts';
 
 /* ── Jeton d'accès ── */
@@ -41,6 +42,7 @@ export function context(pid: number) {
     project: { id: p.id, name: p.name, goal: p.goal, status: p.status, release_stage: p.release_stage, version: p.version, description: p.description },
     locations: locationsContext(pid),
     location_actions: locationActions(pid),
+    github: githubContext(pid),
     state: { progress: s.progress, health: s.health, signals: s.signals.map((x) => x.text), tasks: s.tasks },
     phases: phs.map((ph) => ({ id: ph.id, name: ph.name, status: ph.status, ...(ph.id === cur?.id && ph.criteria ? { criteria: ph.criteria } : {}) })),
     next_tasks: open
@@ -76,7 +78,7 @@ function locationActions(pid: number) {
 /* ── Synchronisation groupée ── */
 const Op = z.object({
   op: z.enum(['create', 'update', 'note', 'deps', 'maturity', 'analysis']),
-  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request', 'location']).optional(),
+  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request', 'location', 'github_link']).optional(),
   id: z.union([z.number().int().positive(), z.string().regex(/^\$\w+$/)]).optional(),
   ref: z.string().regex(/^\w+$/).optional(),
   data: z.record(z.string(), z.any()).default({}),
@@ -120,6 +122,7 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
         case 'create': {
           if (!o.type || o.type === 'project') throw new HttpError(400, 'create : type requis (phase, task, feature, issue, request, location)');
           if (o.type === 'location') { out = createLocation(pid, { ...o.data, reason }, ACTOR); if (o.ref) refs.set(o.ref, out.id); break; }
+          if (o.type === 'github_link') { out = createLink(pid, o.data, ACTOR); break; }
           const { depends_on, ...data } = o.data;
           out = ENT[o.type].create(pid, { ...data, reason }, ACTOR);
           if (o.type === 'task' && Array.isArray(depends_on)) setTaskDeps(out.id, depends_on, ACTOR);
@@ -130,6 +133,7 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
           if (!o.type || !o.id) throw new HttpError(400, 'update : type et id requis');
           if (o.type === 'project') { if (o.id !== pid) throw new HttpError(400, 'Projet différent du project_id du lot'); out = updateProject(pid, { ...o.data, reason }, ACTOR); break; }
           if (o.type === 'location') { owned('locations', o.id); out = updateLocation(o.id, { ...o.data, reason }, ACTOR); break; }
+          if (o.type === 'github_link') throw new HttpError(400, 'github_link : seule l’op create est possible');
           owned(o.type + 's', o.id);
           const { depends_on, ...data } = o.data;
           out = Object.keys(data).length ? ENT[o.type].update(o.id, { ...data, reason }, ACTOR) : ENT[o.type].one(o.id);
@@ -185,6 +189,9 @@ function guard(o: any) {
   }
   if (o.type === 'location' && (d.roles !== undefined || d.role_state === 'confirmed')) {
     throw new HttpError(403, 'Claude propose (proposed_roles) ; seul l’utilisateur confirme les rôles d’un emplacement.');
+  }
+  if (o.type === 'github_link' && o.op !== 'create') {
+    throw new HttpError(403, 'Claude peut créer un lien GitHub (op create) ; seul l’utilisateur en retire.');
   }
   if (o.type === 'phase' && o.op === 'create') {
     throw new HttpError(403, 'Modifier la structure de la roadmap (nouvelle phase) passe par une proposition : POST /api/ai/proposals.');
@@ -267,7 +274,8 @@ ai.get('/help', (_req, res) => res.type('text/markdown; charset=utf-8').send(HEL
 ai.get('/projects', wrap(() => all(`SELECT * FROM projects WHERE status!='archived' ORDER BY updated_at DESC`).map((p) => {
   const s = summarize(p);
   return { id: p.id, name: p.name, status: p.status, release_stage: p.release_stage, progress: s.progress, health: s.health, next: s.next_step?.title ?? null,
-    paths: all(`SELECT path FROM locations WHERE project_id=? AND removed_at IS NULL`, p.id).map((l) => l.path) };
+    paths: all(`SELECT path FROM locations WHERE project_id=? AND removed_at IS NULL`, p.id).map((l) => l.path),
+    repos: all(`SELECT full_name FROM gh_repos WHERE project_id=? AND removed_at IS NULL`, p.id).map((r) => r.full_name) };
 })));
 ai.get('/context/:id', wrap((req) => context(id(req.params.id))));
 ai.get('/projects/:id/:what', wrap((req) => {
@@ -281,6 +289,7 @@ ai.get('/projects/:id/:what', wrap((req) => {
     case 'requests': return requests.list(pid).map(requestOut);
     case 'locations': return listLocations(pid, req.query.removed === '1');
     case 'location-reports': return listReports(pid);
+    case 'github': return { repos: listRepos(pid), links: listLinks(pid), signals: githubSignals(pid) };
     case 'activity': return all(`SELECT * FROM activity WHERE project_id=? ORDER BY id DESC LIMIT ?`, pid, Math.min(Number(req.query.limit) || 30, 200));
     default: throw new HttpError(404, 'Ressource inconnue : tasks, phases, features, issues, requests, activity');
   }
@@ -289,6 +298,7 @@ ai.post('/projects/:id/locations/check', wrap((req) => checkProject(id(req.param
 ai.post('/projects/:id/locations/compare', wrap(async (req) => compareLocations(id(req.params.id), req.body, ACTOR)));
 ai.post('/projects/:id/location-reports', wrap((req, res) => { res.status(201); return saveReport(id(req.params.id), req.body, ACTOR); }));
 ai.get('/location-reports/:id', wrap((req) => getReport(id(req.params.id))));
+ai.post('/projects/:id/github/sync', wrap(async (req) => { const pid = id(req.params.id); getProject(pid); await syncProject(pid); return githubContext(pid) ?? { repos: [] }; }));
 ai.post('/sync', wrap((req) => { const b = SyncBody.parse(req.body); return applyOps(b.project_id, b.ops, { dryRun: b.dry_run }); }));
 ai.post('/requests', wrap((req, res) => {
   const { project_id, ...rest } = z.object({ project_id: z.number().int().positive() }).passthrough().parse(req.body);
