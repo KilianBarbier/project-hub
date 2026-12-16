@@ -40,7 +40,7 @@ export const tasks = entity({
 });
 
 /** Tâches enrichies : dépendances et blocage par dépendance non terminée. */
-export function tasksWithDeps(pid: number) {
+export function tasksWithDeps(pid: number): any[] {
   const list = tasks.list(pid);
   const deps = all(`SELECT d.task_id, d.depends_on FROM task_deps d JOIN tasks t ON t.id=d.task_id WHERE t.project_id=?`, pid);
   const byId = new Map(list.map((t) => [t.id, t]));

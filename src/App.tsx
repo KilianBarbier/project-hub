@@ -7,6 +7,8 @@ import { ProjectPage } from './pages/ProjectPage';
 import { ProjectForm } from './components/ProjectForm';
 import { Empty, Modal } from './components/ui';
 import { QuickAdd } from './pages/project/Requests';
+import { Proposals } from './pages/Proposals';
+import { Settings } from './pages/Settings';
 
 export function App() {
   const [creating, setCreating] = useState(false);
@@ -14,6 +16,7 @@ export function App() {
   const nav = useNavigate();
   const location = useLocation();
   const { data: projects } = useQuery<any[]>('/projects');
+  const { data: settings } = useQuery<any>('/settings');
 
   // Raccourci clavier : N = nouveau projet
   useEffect(() => {
@@ -40,6 +43,11 @@ export function App() {
           <button onClick={() => setRequesting(true)} className="w-full flex items-center justify-between h-[30px] px-2 rounded-[5px] text-[13.5px] text-text-2 hover:bg-hover hover:text-text">
             Nouvelle demande <span className="kbd">D</span>
           </button>
+          <SideLink to="/proposals">
+            <span className="flex-1">Propositions</span>
+            {settings?.pending_proposals > 0 && <span className="num text-[11.5px] px-1.5 rounded bg-accent-soft text-accent">{settings.pending_proposals}</span>}
+          </SideLink>
+          <SideLink to="/settings">Données et intégration</SideLink>
         </nav>
         <div className="px-4 pt-4 pb-1.5 flex items-center justify-between">
           <span className="section-title">Projets</span>
@@ -77,6 +85,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<Dashboard onCreate={() => setCreating(true)} />} />
           <Route path="/p/:id/*" element={<ProjectPage />} />
+          <Route path="/proposals" element={<Proposals />} />
+          <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Empty title="Page introuvable" action={<NavLink className="btn" to="/">Retour à l'accueil</NavLink>} />} />
         </Routes>
       </main>

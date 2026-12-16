@@ -17,7 +17,7 @@ function open() {
 
 /** Réouvre la base (après une restauration de sauvegarde). */
 export function reopen() {
-  db.close();
+  try { db.close(); } catch { /* déjà fermée */ }
   db = open();
 }
 
@@ -149,14 +149,20 @@ export const all = (sql: string, ...p: any[]) => db.prepare(sql).all(...p) as Ro
 export const get = (sql: string, ...p: any[]) => db.prepare(sql).get(...p) as Row | undefined;
 export const run = (sql: string, ...p: any[]) => db.prepare(sql).run(...p);
 
+/** Transaction réentrante : les appels imbriqués utilisent des points de sauvegarde. */
+let depth = 0;
 export function tx<T>(fn: () => T): T {
-  db.exec('BEGIN');
+  const sp = `sp${depth}`;
+  db.exec(depth === 0 ? 'BEGIN' : `SAVEPOINT ${sp}`);
+  depth++;
   try {
     const r = fn();
-    db.exec('COMMIT');
+    depth--;
+    db.exec(depth === 0 ? 'COMMIT' : `RELEASE ${sp}`);
     return r;
   } catch (e) {
-    db.exec('ROLLBACK');
+    depth--;
+    db.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${sp}; RELEASE ${sp}`);
     throw e;
   }
 }

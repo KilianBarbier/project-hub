@@ -4,9 +4,12 @@ import { ago, plural } from '../lib/format';
 import { HEALTH, PROJECT_STATUS, projectTone, TASK_STATUS, taskTone, REQUEST_STATUS, RELEASE_STAGE, label } from '../lib/status';
 import { Status, Progress, Empty, ErrorState, Skeleton } from '../components/ui';
 import { ActivityList } from '../components/ActivityList';
+import { ImportDialog } from '../components/ImportDialog';
+import { useState } from 'react';
 
 export function Dashboard({ onCreate }: { onCreate: () => void }) {
   const { data, error, loading, reload } = useQuery<any>('/dashboard');
+  const [importing, setImporting] = useState(false);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading || !data) return <Skeleton rows={6} />;
   const { counts, projects } = data;
@@ -19,13 +22,17 @@ export function Dashboard({ onCreate }: { onCreate: () => void }) {
           <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Vue d'ensemble</h1>
           <p className="text-text-2 mt-0.5">{headline(counts)}</p>
         </div>
-        <button className="btn btn-primary" onClick={onCreate}>Nouveau projet</button>
+        <div className="flex gap-2">
+          <button className="btn" onClick={() => setImporting(true)}>Importer un projet existant</button>
+          <button className="btn btn-primary" onClick={onCreate}>Nouveau projet</button>
+        </div>
       </header>
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
 
       {!projects.length ? (
         <div className="border border-line rounded-md bg-surface">
           <Empty title="Aucun projet pour le moment"
-            action={<button className="btn btn-primary" onClick={onCreate}>Créer un premier projet</button>}>
+            action={<div className="flex gap-2 justify-center"><button className="btn" onClick={() => setImporting(true)}>Importer un projet existant</button><button className="btn btn-primary" onClick={onCreate}>Créer un premier projet</button></div>}>
             Ajoutez un projet pour suivre son avancement, ses fonctionnalités et ses problèmes. Pour un projet déjà commencé, Claude peut aussi l'analyser et proposer une organisation.
           </Empty>
         </div>

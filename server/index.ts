@@ -5,6 +5,10 @@ import { errorHandler } from './http.ts';
 import { projects } from './routes/projects.ts';
 import { dashboard } from './routes/dashboard.ts';
 import { entities } from './routes/entities.ts';
+import { ai, token, TOKEN_PATH, decideProposal, proposalOut } from './ai.ts';
+import { backups, autoBackup } from './backup.ts';
+import { all, get } from './db.ts';
+import { wrap, id } from './http.ts';
 
 const PORT = Number(process.env.PH_PORT ?? 4317);
 const HOST = '127.0.0.1';
@@ -34,6 +38,13 @@ app.use((req, _res, next) => {
 app.use('/api/projects', projects);
 app.use('/api/dashboard', dashboard);
 app.use('/api', entities);
+app.use('/api/ai', ai);
+app.use('/api/backups', backups);
+app.get('/api/proposals', wrap((req) => all(`SELECT pr.*, p.name project_name FROM proposals pr LEFT JOIN projects p ON p.id=pr.project_id
+  WHERE (? = '' OR pr.status = ?) ORDER BY pr.id DESC LIMIT 100`, String(req.query.status ?? ''), String(req.query.status ?? '')).map(proposalOut)));
+app.post('/api/proposals/:id/accept', wrap((req) => decideProposal(id(req.params.id), true, req.body?.reason)));
+app.post('/api/proposals/:id/reject', wrap((req) => decideProposal(id(req.params.id), false, req.body?.reason)));
+app.get('/api/settings', wrap(() => ({ token_path: TOKEN_PATH, api: `http://127.0.0.1:${PORT}/api/ai`, pending_proposals: get("SELECT COUNT(*) n FROM proposals WHERE status='pending'")!.n })));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint inconnu. Voir GET /api/ai/help' }));
 app.use(errorHandler);
 
@@ -43,4 +54,6 @@ if (existsSync(dist)) {
   app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
-app.listen(PORT, HOST, () => console.log(`Project Hub → http://${HOST}:${PORT}`));
+token();
+try { autoBackup(); } catch (e) { console.error('Sauvegarde automatique impossible :', e); }
+app.listen(PORT, HOST, () => console.log(`Project Hub → http://${HOST}:${PORT}  (jeton API Claude : ${TOKEN_PATH})`));

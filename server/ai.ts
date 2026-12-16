@@ -1,0 +1,265 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { all, get, run, log, tx, DATA_DIR } from './db.ts';
+import { wrap, id, HttpError, notFound } from './http.ts';
+import { summarize } from './summary.ts';
+import { getProject, createProject, updateProject, ProjectCreate } from './routes/projects.ts';
+import { phases, tasks, features, issues, requests, setTaskDeps, setAnalysis, setMaturity, tasksWithDeps, requestOut } from './routes/entities.ts';
+import { HELP } from './ai-help.ts';
+
+/* ── Jeton d'accès ── */
+export const TOKEN_PATH = path.join(DATA_DIR, 'token.txt');
+export function token() {
+  if (!existsSync(TOKEN_PATH)) writeFileSync(TOKEN_PATH, randomBytes(24).toString('hex'), { mode: 0o600 });
+  return readFileSync(TOKEN_PATH, 'utf8').trim();
+}
+function requireToken(req: Request, res: Response, next: NextFunction) {
+  if (req.path === '/help') return next();
+  const got = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || String(req.headers['x-ph-token'] ?? '');
+  const exp = token();
+  const ok = got.length === exp.length && timingSafeEqual(Buffer.from(got), Buffer.from(exp));
+  if (!ok) return res.status(401).json({ error: `Jeton manquant ou invalide. Lire ${TOKEN_PATH} et envoyer « Authorization: Bearer <jeton> ».` });
+  next();
+}
+
+const ACTOR = 'claude';
+const short = (s: string, n = 240) => (s && s.length > n ? s.slice(0, n) + '…' : s);
+
+/* ── Contexte compact (économie de tokens) ── */
+export function context(pid: number) {
+  const p = getProject(pid);
+  const s = summarize(p);
+  const phs = phases.list(pid);
+  const tks = tasksWithDeps(pid);
+  const cur = s.current_phase;
+  const open = tks.filter((t) => t.status !== 'done');
+  return {
+    project: { id: p.id, name: p.name, goal: p.goal, status: p.status, release_stage: p.release_stage, version: p.version, path: p.path, description: p.description },
+    state: { progress: s.progress, health: s.health, signals: s.signals.map((x) => x.text), tasks: s.tasks },
+    phases: phs.map((ph) => ({ id: ph.id, name: ph.name, status: ph.status, ...(ph.id === cur?.id && ph.criteria ? { criteria: ph.criteria } : {}) })),
+    next_tasks: open
+      .sort((a, b) => Number(b.phase_id === cur?.id) - Number(a.phase_id === cur?.id) || Number(b.status === 'in_progress') - Number(a.status === 'in_progress'))
+      .slice(0, 12)
+      .map((t) => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, phase_id: t.phase_id, ...(t.criteria ? { criteria: short(t.criteria), criteria_met: t.criteria_met } : {}), ...(t.blocked_by.length ? { blocked_by: t.blocked_by } : {}) })),
+    open_tasks_total: open.length,
+    features: features.list(pid).filter((f) => f.status !== 'validated').map((f) => ({ id: f.id, name: f.name, status: f.status, priority: f.priority })),
+    features_validated: get(`SELECT COUNT(*) n FROM features WHERE project_id=? AND status='validated'`, pid)!.n,
+    open_issues: issues.list(pid).filter((i) => !['verified', 'closed'].includes(i.status)).map((i) => ({ id: i.id, title: i.title, kind: i.kind, severity: i.severity, status: i.status })),
+    requests: requests.list(pid).filter((r) => ['new', 'to_analyze', 'accepted', 'planned', 'in_progress'].includes(r.status)).map((r) => ({ id: r.id, title: r.title, status: r.status, ...(r.status === 'new' || r.status === 'to_analyze' ? { description: short(r.description, 400) } : {}) })),
+    maturity_blockers: s.maturity.blockers,
+    pending_proposals: all(`SELECT id, kind, title FROM proposals WHERE project_id=? AND status='pending'`, pid),
+    recent: all(`SELECT created_at at, summary, actor FROM activity WHERE project_id=? ORDER BY id DESC LIMIT 8`, pid),
+  };
+}
+
+/* ── Synchronisation groupée ── */
+const Op = z.object({
+  op: z.enum(['create', 'update', 'note', 'deps', 'maturity', 'analysis']),
+  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request']).optional(),
+  id: z.union([z.number().int().positive(), z.string().regex(/^\$\w+$/)]).optional(),
+  ref: z.string().regex(/^\w+$/).optional(),
+  data: z.record(z.string(), z.any()).default({}),
+  reason: z.string().max(500).optional(),
+  evidence: z.string().max(2000).optional(),
+});
+export const SyncBody = z.object({ project_id: z.number().int().positive(), ops: z.array(Op).min(1).max(200), dry_run: z.boolean().optional() });
+
+const ENT = { phase: phases, task: tasks, feature: features, issue: issues, request: requests } as const;
+
+/**
+ * Applique un lot d'opérations dans une seule transaction (tout ou rien).
+ * `approved` = opérations validées par l'utilisateur (propositions acceptées) : lève les restrictions IA.
+ */
+export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = false, dryRun = false } = {}) {
+  getProject(pid);
+  const refs = new Map<string, number>();
+  const resolve = (v: any): any => {
+    if (typeof v === 'string' && /^\$\w+$/.test(v)) {
+      const r = refs.get(v.slice(1));
+      if (r === undefined) throw new HttpError(400, `Référence inconnue : ${v} (doit être définie par un « ref » plus haut dans le lot)`);
+      return r;
+    }
+    if (Array.isArray(v)) return v.map(resolve);
+    return v;
+  };
+  const results: any[] = [];
+  const owned = (table: string, eid: number) => {
+    const r = get(`SELECT project_id FROM ${table} WHERE id=?`, eid);
+    if (!r) throw notFound(`${table} ${eid}`);
+    if (r.project_id !== pid) throw new HttpError(400, `${table} ${eid} n'appartient pas au projet ${pid}`);
+  };
+
+  const exec = () => ops.forEach((raw, i) => {
+    try {
+      const o = { ...raw, id: resolve(raw.id), data: Object.fromEntries(Object.entries(raw.data).map(([k, v]) => [k, resolve(v)])) };
+      const reason = o.reason ?? (o.evidence ? `Vérification : ${o.evidence}` : undefined);
+      if (!approved) guard(o);
+      let out: any;
+      switch (o.op) {
+        case 'create': {
+          if (!o.type || o.type === 'project') throw new HttpError(400, 'create : type requis (phase, task, feature, issue, request)');
+          const { depends_on, ...data } = o.data;
+          out = ENT[o.type].create(pid, { ...data, reason }, ACTOR);
+          if (o.type === 'task' && Array.isArray(depends_on)) setTaskDeps(out.id, depends_on, ACTOR);
+          if (o.ref) refs.set(o.ref, out.id);
+          break;
+        }
+        case 'update': {
+          if (!o.type || !o.id) throw new HttpError(400, 'update : type et id requis');
+          if (o.type === 'project') { if (o.id !== pid) throw new HttpError(400, 'Projet différent du project_id du lot'); out = updateProject(pid, { ...o.data, reason }, ACTOR); break; }
+          owned(o.type + 's', o.id);
+          const { depends_on, ...data } = o.data;
+          out = Object.keys(data).length ? ENT[o.type].update(o.id, { ...data, reason }, ACTOR) : ENT[o.type].one(o.id);
+          if (o.type === 'task' && Array.isArray(depends_on)) setTaskDeps(o.id, depends_on, ACTOR);
+          break;
+        }
+        case 'deps': owned('tasks', Number(o.id)); setTaskDeps(Number(o.id), o.data.depends_on ?? [], ACTOR); out = { ok: true }; break;
+        case 'note': {
+          const text = String(o.data.text ?? '').trim();
+          if (!text) throw new HttpError(400, 'note : data.text requis');
+          log({ project_id: pid, entity: o.type ?? 'project', entity_id: typeof o.id === 'number' ? o.id : pid, action: 'note', actor: ACTOR, summary: short(text, 600) });
+          out = { ok: true }; break;
+        }
+        case 'maturity': out = setMaturity(pid, String(o.data.dimension), { status: o.data.status, note: o.data.note, reason }, ACTOR); out = { ready: out.ready }; break;
+        case 'analysis': owned('requests', Number(o.id)); out = { id: setAnalysis(Number(o.id), o.data, ACTOR).id }; break;
+      }
+      results.push({ i, ok: true, ...(out?.id ? { id: out.id } : {}), ...(o.ref ? { ref: o.ref } : {}) });
+    } catch (e: any) {
+      const msg = e?.issues ? e.issues.map((x: any) => `${x.path.join('.')}: ${x.message}`).join('; ') : e.message;
+      throw new HttpError(e.status ?? 400, `Opération ${i} (${raw.op} ${raw.type ?? ''}) refusée : ${msg}`, { index: i, details: e.details });
+    }
+  });
+
+  if (dryRun) {
+    try { tx(() => { exec(); throw Object.assign(new Error('dry'), { dry: true }); }); } catch (e: any) { if (!e.dry) throw e; }
+    return { ok: true, dry_run: true, results };
+  }
+  tx(exec);
+  return { ok: true, applied: results.length, results };
+}
+
+/** Règles de fonctionnement imposées à Claude (cahier des charges §11.5). */
+function guard(o: any) {
+  const d = o.data ?? {};
+  if (o.type === 'feature' && ['validated', 'tested'].includes(d.status) && !o.evidence) {
+    throw new HttpError(403, 'Déclarer une fonctionnalité testée ou validée exige « evidence » : décrire la vérification réellement effectuée.');
+  }
+  if (o.type === 'issue' && ['verified', 'closed'].includes(d.status) && !o.evidence) {
+    throw new HttpError(403, 'Marquer un problème vérifié ou fermé exige « evidence » : décrire la vérification effectuée.');
+  }
+  if (o.type === 'task' && d.status === 'done' && d.criteria_met && !o.evidence) {
+    throw new HttpError(403, 'Cocher les critères de validation d’une tâche exige « evidence ».');
+  }
+  if (o.type === 'project' && (d.release_stage === 'ready' || d.release_stage === 'released')) {
+    throw new HttpError(403, 'Seul l’utilisateur peut déclarer un projet prêt ou publié.');
+  }
+  if (o.type === 'project' && d.status === 'archived') throw new HttpError(403, 'Seul l’utilisateur peut archiver un projet.');
+  if (o.type === 'request' && o.op === 'update' && ['accepted', 'planned', 'rejected', 'done'].includes(d.status)) {
+    throw new HttpError(403, 'Accepter, planifier ou refuser une demande est une décision de l’utilisateur. Utilisez op « analysis » puis laissez-le valider.');
+  }
+  if (o.op === 'maturity' && d.status === 'validated' && !o.evidence) {
+    throw new HttpError(403, 'Valider une dimension de maturité exige « evidence ».');
+  }
+  if (o.type === 'phase' && o.op === 'create') {
+    throw new HttpError(403, 'Modifier la structure de la roadmap (nouvelle phase) passe par une proposition : POST /api/ai/proposals.');
+  }
+}
+
+/* ── Propositions (validation humaine) ── */
+const Proposal = z.object({
+  project_id: z.number().int().positive().optional(),
+  kind: z.enum(['roadmap', 'import']),
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().max(4000).default(''),
+  ops: z.array(Op).max(300).optional(),
+  import: z.object({
+    project: ProjectCreate,
+    phases: z.array(z.object({ name: z.string().min(1), description: z.string().default(''), status: z.enum(['todo', 'in_progress', 'waiting', 'blocked', 'done']).default('todo'),
+      tasks: z.array(z.object({ title: z.string().min(1), description: z.string().default(''), status: z.enum(['todo', 'in_progress', 'waiting', 'blocked', 'done']).default('todo'), priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'), uncertain: z.boolean().default(false) })).default([]) })).default([]),
+    features: z.array(z.object({ name: z.string().min(1), description: z.string().default(''), status: z.enum(['not_started', 'in_progress', 'implemented', 'to_test', 'partial', 'broken']).default('to_test'), priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'), uncertain: z.boolean().default(true) })).default([]),
+    issues: z.array(z.object({ title: z.string().min(1), plain: z.string().default(''), description: z.string().default(''), kind: z.enum(['bug', 'security', 'debt', 'performance', 'ux', 'investigate']).default('investigate'), severity: z.enum(['minor', 'moderate', 'major', 'critical']).default('moderate') })).default([]),
+    to_verify: z.array(z.string()).default([]),
+    risks: z.array(z.string()).default([]),
+  }).optional(),
+}).refine((p) => (p.kind === 'import' ? !!p.import : !!p.ops?.length && !!p.project_id), { message: 'roadmap : project_id + ops requis · import : import requis' });
+
+export function createProposal(input: unknown) {
+  const p = Proposal.parse(input);
+  if (p.project_id) getProject(p.project_id);
+  if (p.kind === 'roadmap') applyOps(p.project_id!, p.ops!, { approved: true, dryRun: true }); // valide le lot avant de le soumettre
+  const r = run(`INSERT INTO proposals (project_id, kind, title, payload) VALUES (?,?,?,?)`, p.project_id ?? null, p.kind, p.title, JSON.stringify(p));
+  const pid = Number(r.lastInsertRowid);
+  log({ project_id: p.project_id ?? null, entity: 'proposal', entity_id: pid, action: 'create', actor: ACTOR, summary: `Proposition de Claude : « ${p.title} » — en attente de validation` });
+  return proposalOut(get('SELECT * FROM proposals WHERE id=?', pid)!);
+}
+
+export const proposalOut = (r: any) => ({ ...r, payload: JSON.parse(r.payload) });
+
+export function decideProposal(prid: number, accept: boolean, reason?: string) {
+  const pr = get('SELECT * FROM proposals WHERE id=?', prid);
+  if (!pr) throw notFound('Proposition');
+  if (pr.status !== 'pending') throw new HttpError(409, 'Proposition déjà traitée');
+  const p = JSON.parse(pr.payload);
+  return tx(() => {
+    let projectId = pr.project_id;
+    if (accept) {
+      if (p.kind === 'roadmap') applyOps(pr.project_id, p.ops, { approved: true });
+      else projectId = importProject(p);
+    }
+    run(`UPDATE proposals SET status=?, project_id=COALESCE(project_id, ?) WHERE id=?`, accept ? 'accepted' : 'rejected', projectId, prid);
+    log({ project_id: projectId, entity: 'proposal', entity_id: prid, action: accept ? 'accept' : 'reject', reason, summary: `Proposition « ${pr.title} » ${accept ? 'acceptée' : 'refusée'}` });
+    return { ok: true, project_id: projectId };
+  });
+}
+
+function importProject(p: any) {
+  const imp = p.import;
+  const proj = createProject({ ...imp.project, notes: [imp.project.notes, p.summary, imp.risks.length ? `Risques identifiés :\n- ${imp.risks.join('\n- ')}` : ''].filter(Boolean).join('\n\n') }, ACTOR);
+  const pid = proj.id;
+  const UNC = '[À vérifier] ';
+  imp.phases.forEach((ph: any, i: number) => {
+    const created = phases.create(pid, { name: ph.name, description: ph.description, status: ph.status, position: i + 1 }, ACTOR);
+    ph.tasks.forEach((t: any, j: number) => tasks.create(pid, { title: (t.uncertain ? UNC : '') + t.title, description: t.description, status: t.status, priority: t.priority, phase_id: created.id, position: j }, ACTOR));
+  });
+  for (const f of imp.features) features.create(pid, { name: f.name, description: f.description, status: f.status, priority: f.priority, notes: f.uncertain ? 'À vérifier : état déduit de l’analyse du code, non confirmé.' : '' }, ACTOR);
+  for (const i of imp.issues) issues.create(pid, { ...i, status: 'to_analyze' }, ACTOR);
+  if (imp.to_verify.length) {
+    const ph = phases.create(pid, { name: 'Points à vérifier', description: 'Éléments incertains relevés lors de l’import.', position: imp.phases.length + 1 }, ACTOR);
+    imp.to_verify.forEach((t: string) => tasks.create(pid, { title: UNC + t, phase_id: ph.id }, ACTOR));
+  }
+  return pid;
+}
+
+/* ── Routes ── */
+export const ai = Router();
+ai.use(requireToken);
+
+ai.get('/help', (_req, res) => res.type('text/markdown; charset=utf-8').send(HELP));
+ai.get('/projects', wrap(() => all(`SELECT * FROM projects WHERE status!='archived' ORDER BY updated_at DESC`).map((p) => {
+  const s = summarize(p);
+  return { id: p.id, name: p.name, status: p.status, release_stage: p.release_stage, progress: s.progress, health: s.health, next: s.next_step?.title ?? null, path: p.path };
+})));
+ai.get('/context/:id', wrap((req) => context(id(req.params.id))));
+ai.get('/projects/:id/:what', wrap((req) => {
+  const pid = id(req.params.id);
+  getProject(pid);
+  switch (req.params.what) {
+    case 'tasks': return tasksWithDeps(pid);
+    case 'phases': return phases.list(pid);
+    case 'features': return features.list(pid);
+    case 'issues': return issues.list(pid);
+    case 'requests': return requests.list(pid).map(requestOut);
+    case 'activity': return all(`SELECT * FROM activity WHERE project_id=? ORDER BY id DESC LIMIT ?`, pid, Math.min(Number(req.query.limit) || 30, 200));
+    default: throw new HttpError(404, 'Ressource inconnue : tasks, phases, features, issues, requests, activity');
+  }
+}));
+ai.post('/sync', wrap((req) => { const b = SyncBody.parse(req.body); return applyOps(b.project_id, b.ops, { dryRun: b.dry_run }); }));
+ai.post('/requests', wrap((req, res) => {
+  const { project_id, ...rest } = z.object({ project_id: z.number().int().positive() }).passthrough().parse(req.body);
+  res.status(201); return requestOut(requests.create(project_id, rest, ACTOR));
+}));
+ai.post('/proposals', wrap((req, res) => { res.status(201); return createProposal(req.body); }));
+ai.get('/proposals', wrap(() => all(`SELECT id, project_id, kind, title, status, created_at FROM proposals ORDER BY id DESC LIMIT 50`)));

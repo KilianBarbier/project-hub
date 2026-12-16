@@ -18,8 +18,17 @@
 - Serveur tolérant aux corps JSON en Windows-1252 (curl sous Windows).
 - Vérifié visuellement : 1440 px clair, tablette sombre, flux demande → tâches de bout en bout.
 
-## Phase 3 — Intégration et livraison (à faire)
-API `/api/ai/*` avec jeton · `POST /api/ai/sync` · contexte compact · propositions + validation humaine · import de projet existant · sauvegarde/restauration/export · CLAUDE.md · tests.
+## Phase 3 — Intégration et livraison ✅ (session 1, 16/12/2026)
+- API Claude `/api/ai/*` (jeton dans `data/token.txt`) : `help`, `projects`, `context/{id}` (compact), `projects/{id}/{ressource}`, `sync` (lot transactionnel, références `$ref`, `dry_run`), `requests`, `proposals`.
+- Règles IA imposées par le serveur : `evidence` obligatoire pour toute validation · pas de ready/released, archivage, suppression, décision sur les demandes, création de phase directe.
+- Propositions avec validation humaine (roadmap, import de projet existant ; éléments incertains marqués « [À vérifier] »).
+- Sauvegardes : automatique quotidienne, manuelle, restauration (avec sauvegarde préalable et contrôle d'intégrité), téléchargement, export JSON.
+- UI : pages Propositions, Données et intégration, dialogue « Importer un projet existant ».
+- `CLAUDE.md`, `README.md`, lanceur `Project Hub.cmd`. Police système (aucune ressource externe).
+- `npm test` : 12 tests d'intégration verts. Vérification visuelle du flux import → fiche projet et de la page sauvegardes.
+
+## V1 livrée
+Backlog (non prévu en V1) : application de bureau (Tauri), raccourci Ctrl+K, édition en masse.
 
 ## Lancer
 `npm run dev` → http://localhost:5173 (API sur 127.0.0.1:4317). Données dans `data/project-hub.db`.
