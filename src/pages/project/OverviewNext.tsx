@@ -133,27 +133,30 @@ function Fact({ k, v, sub, alert, to }: { k: string; v: React.ReactNode; sub?: s
   return to ? <Link to={to} className="block hover:bg-hover -mx-2 px-2 rounded">{body}</Link> : body;
 }
 
-/** Frise des phases : une barre par phase, remplie selon les tâches terminées. */
+/** Phases : une ligne par phase, nom complet, barre et compte de tâches. */
 function PhaseTrack({ phases, tasks, current }: { phases: any[]; tasks: any[]; current?: number }) {
   return (
-    <ol className="flex gap-2 overflow-x-auto [scrollbar-width:none] pb-1">
-      {phases.map((ph, i) => {
-        const items = tasks.filter((t) => t.phase_id === ph.id);
-        const done = items.filter((t) => t.status === 'done').length;
-        const pct = ph.status === 'done' ? 100 : items.length ? (done / items.length) * 100 : 0;
-        const isCur = ph.id === current;
-        return (
-          <li key={ph.id} className="flex-1 min-w-[120px]">
-            <div className="h-1.5 rounded-full bg-line overflow-hidden">
-              <div className={`h-full rounded-full ${isCur ? 'bg-brand' : 'bg-text'}`} style={{ width: `${pct}%` }} />
-            </div>
-            <p className={`text-[12px] mt-2 ${isCur ? 'font-semibold text-text' : 'text-text-3'}`}>
-              <span className="num mr-1.5">{String(i + 1).padStart(2, '0')}</span>{ph.name}
-            </p>
-            <p className="text-[11.5px] text-text-3">{isCur ? 'en cours · ' : ''}{done}/{items.length}</p>
-          </li>
-        );
-      })}
-    </ol>
+    <section>
+      <H2>Phases</H2>
+      <ol className="divide-y divide-line border-y border-line">
+        {phases.map((ph, i) => {
+          const items = tasks.filter((t) => t.phase_id === ph.id);
+          const done = items.filter((t) => t.status === 'done').length;
+          const finished = ph.status === 'done' || (items.length > 0 && done === items.length);
+          const pct = finished ? 100 : items.length ? (done / items.length) * 100 : 0;
+          const isCur = ph.id === current;
+          return (
+            <li key={ph.id} className={`grid grid-cols-[28px_minmax(0,1fr)_140px_52px] items-center gap-4 py-2.5 text-[14px] max-[640px]:grid-cols-[28px_minmax(0,1fr)_52px] ${finished && !isCur ? 'text-text-3' : ''}`}>
+              <span className={`size-[22px] rounded-full grid place-items-center text-[11px] font-semibold ${finished ? 'bg-text text-bg' : isCur ? 'bg-brand text-white' : 'border border-line-strong text-text-3'}`}>
+                {finished ? <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 4.2 7.3 8 3" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg> : i + 1}
+              </span>
+              <span className={`truncate ${isCur ? 'font-semibold text-text' : ''}`}>{ph.name}{isCur && <span className="ml-2 text-[12px] font-semibold text-brand">en cours</span>}</span>
+              <span className="h-1.5 rounded-full bg-line overflow-hidden max-[640px]:hidden"><span className={`block h-full rounded-full ${isCur ? 'bg-brand' : 'bg-text-3'}`} style={{ width: `${pct}%` }} /></span>
+              <span className="num text-[12.5px] text-text-3 text-right">{done}/{items.length}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

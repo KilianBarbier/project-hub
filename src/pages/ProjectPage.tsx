@@ -85,13 +85,13 @@ export function ProjectPage() {
               <button className="btn" onClick={() => setEditing(true)}>Modifier</button>
             </div>
           </div>
-          <nav className="flex gap-1 mt-5 -mb-px overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
+          <nav className="flex gap-0.5 mt-5 mb-4 p-1 w-fit max-w-full rounded-xl bg-sunken border border-line overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
             {TABS.map((t) => (
               <NavLink key={t.to} to={t.to ? `/p/${p.id}/${t.to}` : `/p/${p.id}`} end
-                className={({ isActive }) => `px-2.5 pb-2.5 pt-1 text-[13.5px] border-b-2 whitespace-nowrap transition-colors ${isActive ? 'border-brand text-text font-medium' : 'border-transparent text-text-2 hover:text-text'}`}>
+                className={({ isActive }) => `px-3 py-1.5 rounded-lg text-[13.5px] whitespace-nowrap transition-colors ${isActive ? 'bg-text text-bg font-semibold' : 'text-text-2 hover:text-text hover:bg-hover'}`}>
                 {t.label}
-                {t.to === 'issues' && p.summary.issues.open > 0 && <span className="num text-[11.5px] text-text-3 ml-1.5">{p.summary.issues.open}</span>}
-                {t.to === 'requests' && p.summary.new_requests > 0 && <span className="num text-[11.5px] text-accent ml-1.5">{p.summary.new_requests}</span>}
+                {t.to === 'issues' && p.summary.issues.open > 0 && <span className="num text-[11.5px] opacity-60 ml-1.5">{p.summary.issues.open}</span>}
+                {t.to === 'requests' && p.summary.new_requests > 0 && <span className="num text-[11.5px] text-brand font-semibold ml-1.5">{p.summary.new_requests}</span>}
               </NavLink>
             ))}
           </nav>
