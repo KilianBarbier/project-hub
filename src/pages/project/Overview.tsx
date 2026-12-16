@@ -7,7 +7,7 @@ import { FEATURE_STATUS, TASK_STATUS, taskTone, label } from '../../lib/status';
 import { Progress, SegmentBar, Status, useToast } from '../../components/ui';
 import { ActivityList } from '../../components/ActivityList';
 
-const FEATURE_COLORS: Record<string, string> = {
+export const FEATURE_COLORS: Record<string, string> = {
   validated: 'var(--ok)', tested: 'color-mix(in srgb, var(--ok) 55%, var(--line))', implemented: 'var(--warn)', to_test: 'color-mix(in srgb, var(--warn) 60%, var(--line))',
   partial: 'color-mix(in srgb, var(--bad) 45%, var(--warn))', broken: 'var(--bad)', in_progress: 'var(--accent)', not_started: 'var(--line-strong)',
 };
@@ -133,7 +133,7 @@ function Info({ k, v }: { k: string; v: React.ReactNode }) {
   return <div className="grid grid-cols-[110px_1fr] gap-2"><dt className="text-text-3">{k}</dt><dd className="text-text-2 min-w-0">{v}</dd></div>;
 }
 
-function stateSentence(p: any) {
+export function stateSentence(p: any) {
   const s = p.summary;
   if (p.status === 'archived') return 'Ce projet est archivé.';
   if (p.status === 'paused') return `Projet en pause${s.tasks.total ? `, à ${s.progress} % des tâches prévues` : ''}.`;
@@ -149,7 +149,7 @@ function stateSentence(p: any) {
   return out;
 }
 
-function Notes({ p }: { p: any }) {
+export function Notes({ p }: { p: any }) {
   const [v, setV] = useState(p.notes);
   const [saving, setSaving] = useState(false);
   const toast = useToast();

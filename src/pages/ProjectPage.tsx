@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { useQuery, invalidate } from '../lib/hooks';
 import { HEALTH, PROJECT_STATUS, projectTone, RELEASE_STAGE, releaseTone, label } from '../lib/status';
 import { Status, ErrorState, Skeleton, Empty, useToast, Modal } from '../components/ui';
 import { ProjectForm } from '../components/ProjectForm';
 import { Overview } from './project/Overview';
+import { OverviewNext } from './project/OverviewNext';
+import { display } from './NewUI';
 import { History } from './project/History';
 import { Roadmap } from './project/Roadmap';
 import { Features } from './project/Features';
@@ -36,6 +38,8 @@ export function ProjectPage() {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const toast = useToast();
   const nav = useNavigate();
+  // Aperçu du nouveau style : /p/:id/apercu (l'onglet Vue d'ensemble actuel reste inchangé).
+  const preview = useLocation().pathname.endsWith('/apercu');
 
   if (error) return (error as ApiError).status === 404
     ? <Empty title="Projet introuvable" action={<button className="btn" onClick={() => nav('/')}>Retour à l'accueil</button>}>Il a peut-être été supprimé.</Empty>
@@ -54,15 +58,15 @@ export function ProjectPage() {
 
   return (
     <div className="anim-in">
-      <header className="border-b border-line bg-surface">
+      <header className={`border-b border-line ${preview ? 'bg-bg' : 'bg-surface'}`}>
         <div className="max-w-[1320px] mx-auto px-8 max-[900px]:px-4 pt-6">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-[20px] font-semibold tracking-[-0.015em]">{p.name}</h1>
+                <h1 className={preview ? `${display} text-[40px] leading-none font-extrabold tracking-[-0.035em] max-[700px]:text-[30px]` : 'text-[20px] font-semibold tracking-[-0.015em]'}>{p.name}</h1>
                 {p.version && <span className="num text-[12px] text-text-3">v{p.version.replace(/^v/, '')}</span>}
               </div>
-              {p.description && <p className="text-text-2 mt-0.5">{p.description}</p>}
+              {p.description && <p className={`text-text-2 ${preview ? 'mt-2' : 'mt-0.5'}`}>{p.description}</p>}
               <div className="flex items-center gap-4 mt-2.5 flex-wrap">
                 <Status tone={projectTone[p.status as keyof typeof projectTone]}>{label(PROJECT_STATUS, p.status)}</Status>
                 <Status tone={releaseTone[p.release_stage as keyof typeof releaseTone]} hollow>{label(RELEASE_STAGE, p.release_stage)}</Status>
@@ -97,6 +101,7 @@ export function ProjectPage() {
       <div className="max-w-[1320px] mx-auto px-8 py-6 max-[900px]:px-4">
         <Routes>
           <Route index element={<Overview p={p} />} />
+          <Route path="apercu" element={<OverviewNext p={p} />} />
           <Route path="roadmap" element={<Roadmap pid={p.id} />} />
           <Route path="features" element={<Features pid={p.id} />} />
           <Route path="issues" element={<Issues pid={p.id} />} />

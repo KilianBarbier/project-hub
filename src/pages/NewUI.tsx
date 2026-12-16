@@ -11,8 +11,8 @@ import { KabeLogo } from '../components/KabeLogo';
    Le rouge Kabé ne marque que ce qui demande une action. */
 
 const HEALTH_COLOR: Record<string, string> = { good: 'var(--ok)', watch: 'var(--warn)', attention: 'var(--brand)', idle: 'var(--text-3)' };
-const display = 'font-[family-name:var(--font-display)]';
-const tile = 'rounded-2xl border border-line bg-[var(--tile)]';
+export const display = 'font-[family-name:var(--font-display)]';
+export const tile = 'rounded-2xl border border-line bg-[var(--tile)]';
 
 export function NewUI({ embedded, actions }: { embedded?: boolean; actions?: React.ReactNode } = {}) {
   const { data, error, reload } = useQuery<any>('/dashboard');
@@ -144,7 +144,7 @@ function Kpi({ label, value, hint, alert }: { label: string; value: React.ReactN
 }
 
 /** Anneau de progression (aucun arc à 0 %). */
-function Ring({ value, size = 88, stroke = 8, small }: { value: number; size?: number; stroke?: number; small?: boolean }) {
+export function Ring({ value, size = 88, stroke = 8, small }: { value: number; size?: number; stroke?: number; small?: boolean }) {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, m = size / 2;
   return (
     <svg width={size} height={size} className="shrink-0" role="img" aria-label={`${value} %`}>
