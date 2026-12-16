@@ -3,7 +3,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'rea
 import { api, ApiError } from '../lib/api';
 import { useQuery, invalidate } from '../lib/hooks';
 import { HEALTH, PROJECT_STATUS, projectTone, RELEASE_STAGE, releaseTone, label } from '../lib/status';
-import { Status, ErrorState, Skeleton, Empty, useToast, Modal } from '../components/ui';
+import { ErrorState, Skeleton, Empty, useToast, Modal } from '../components/ui';
 import { ProjectForm } from '../components/ProjectForm';
 import { Overview } from './project/Overview';
 import { OverviewNext } from './project/OverviewNext';
@@ -62,16 +62,14 @@ export function ProjectPage() {
         <div className="max-w-[1320px] mx-auto px-8 max-[900px]:px-4 pt-6">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-3 flex-wrap">
-                <h1 className={preview ? `${display} text-[40px] leading-none font-extrabold tracking-[-0.035em] max-[700px]:text-[30px]` : 'text-[20px] font-semibold tracking-[-0.015em]'}>{p.name}</h1>
-                {p.version && <span className="num text-[12px] text-text-3">v{p.version.replace(/^v/, '')}</span>}
-              </div>
-              {p.description && <p className={`text-text-2 ${preview ? 'mt-2' : 'mt-0.5'}`}>{p.description}</p>}
-              <div className="flex items-center gap-4 mt-2.5 flex-wrap">
-                <Status tone={projectTone[p.status as keyof typeof projectTone]}>{label(PROJECT_STATUS, p.status)}</Status>
-                <Status tone={releaseTone[p.release_stage as keyof typeof releaseTone]} hollow>{label(RELEASE_STAGE, p.release_stage)}</Status>
-                {p.status === 'active' && <Status tone={h.tone}>{h.label}</Status>}
-                {p.category && <span className="text-[13px] text-text-3">{p.category}</span>}
+              <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-3 flex gap-2 flex-wrap">
+                {[p.category, label(RELEASE_STAGE, p.release_stage), p.version && `v${p.version.replace(/^v/, '')}`].filter(Boolean).join('  ·  ')}
+              </p>
+              <h1 className={`${display} text-[38px] leading-[1.05] font-extrabold tracking-[-0.035em] mt-1.5 max-[700px]:text-[28px]`}>{p.name}</h1>
+              {p.description && <p className="text-[14px] text-text-2 mt-2 max-w-[760px] line-clamp-2" title={p.description}>{p.description}</p>}
+              <div className="flex items-center gap-2 mt-3.5 flex-wrap">
+                <Pill color={TONE_COLOR[projectTone[p.status as keyof typeof projectTone]]}>{label(PROJECT_STATUS, p.status)}</Pill>
+                {p.status === 'active' && <Pill color={TONE_COLOR[h.tone]} strong={p.summary.health === 'attention'}>{h.label}</Pill>}
               </div>
             </div>
             <div className="flex gap-2 shrink-0">
@@ -123,5 +121,19 @@ export function ProjectPage() {
         <p className="text-text-2 text-[13.5px]">« {p.name} » disparaîtra du tableau de bord. Rien n'est supprimé : vous pourrez le désarchiver à tout moment.</p>
       </Modal>
     </div>
+  );
+}
+
+const TONE_COLOR: Record<string, string> = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--brand)', accent: 'var(--text)', neutral: 'var(--text-2)', muted: 'var(--text-3)' };
+
+/** Pastille d'état : fond teinté, point de couleur, texte lisible dans les deux thèmes. */
+function Pill({ color, strong, children }: { color: string; strong?: boolean; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-full text-[12.5px] font-medium border"
+      style={strong
+        ? { background: color, borderColor: color, color: '#fff' }
+        : { background: `color-mix(in srgb, ${color} 10%, transparent)`, borderColor: `color-mix(in srgb, ${color} 28%, transparent)` }}>
+      <span className="size-[6px] rounded-full" style={{ background: strong ? '#fff' : color }} />{children}
+    </span>
   );
 }
