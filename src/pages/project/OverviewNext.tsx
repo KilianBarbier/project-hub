@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '../../lib/hooks';
 import { date } from '../../lib/format';
@@ -44,7 +45,7 @@ export function OverviewNext({ p }: { p: any }) {
                 return (
                   <li key={t.id} className="flex items-center gap-3 py-3 text-[14.5px]">
                     <span className={`size-[18px] rounded-full border-2 grid place-items-center shrink-0 ${done ? 'bg-text border-text text-bg' : next ? 'border-brand' : 'border-line-strong'}`}>
-                      {done && <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 4.2 7.3 8 3" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>}
+                      {done && <Check size={12} strokeWidth={3} />}
                     </span>
                     <span className={`flex-1 ${done ? 'text-text-3 line-through decoration-text-3/40' : next ? 'font-semibold' : ''}`}>{t.title}</span>
                     {next ? <span className="text-[12px] font-semibold text-brand">ensuite</span>
@@ -148,7 +149,7 @@ function PhaseTrack({ phases, tasks, current }: { phases: any[]; tasks: any[]; c
           return (
             <li key={ph.id} className={`grid grid-cols-[28px_minmax(0,1fr)_140px_52px] items-center gap-4 py-2.5 text-[14px] max-[640px]:grid-cols-[28px_minmax(0,1fr)_52px] ${finished && !isCur ? 'text-text-3' : ''}`}>
               <span className={`size-[22px] rounded-full grid place-items-center text-[11px] font-semibold ${finished ? 'bg-text text-bg' : isCur ? 'bg-brand text-white' : 'border border-line-strong text-text-3'}`}>
-                {finished ? <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 4.2 7.3 8 3" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg> : i + 1}
+                {finished ? <Check size={12} strokeWidth={3} /> : i + 1}
               </span>
               <span className={`truncate ${isCur ? 'font-semibold text-text' : ''}`}>{ph.name}{isCur && <span className="ml-2 text-[12px] font-semibold text-brand">en cours</span>}</span>
               <span className="h-1.5 rounded-full bg-line overflow-hidden max-[640px]:hidden"><span className={`block h-full rounded-full ${isCur ? 'bg-brand' : 'bg-text-3'}`} style={{ width: `${pct}%` }} /></span>

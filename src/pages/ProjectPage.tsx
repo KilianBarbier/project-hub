@@ -1,3 +1,4 @@
+import { BookOpen } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
@@ -87,9 +88,7 @@ export function ProjectPage() {
           <div className="flex items-center gap-2 mt-5 mb-4">
           <NavLink to={`/p/${p.id}/readme`} title="README (GitHub)" aria-label="README"
             className={({ isActive }) => `shrink-0 size-[42px] grid place-items-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:underline ${isActive ? 'bg-text text-bg border-text' : 'bg-sunken border-line text-text-2 hover:text-text hover:bg-hover'}`}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z" /><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z" />
-            </svg>
+            <BookOpen size={18} strokeWidth={1.75} aria-hidden="true" />
           </NavLink>
           <nav className="flex gap-0.5 p-1 min-w-0 w-fit max-w-full rounded-xl bg-sunken border border-line overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
             {TABS.map((t) => (

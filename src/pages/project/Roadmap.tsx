@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { useQuery, invalidate } from '../../lib/hooks';
@@ -96,7 +97,7 @@ function Timeline({ phases, tasks, byId, openTask, openPhase }: Ctx) {
 
 function PhaseMarker({ status }: { status: string }) {
   const base = 'absolute left-[2px] top-[3px] size-[16px] rounded-full flex items-center justify-center';
-  if (status === 'done') return <span className={base} style={{ background: 'var(--ok)' }}><svg width="9" height="9" viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" stroke="var(--surface)" strokeWidth="1.8" fill="none" strokeLinecap="round" /></svg></span>;
+  if (status === 'done') return <span className={base} style={{ background: 'var(--ok)' }}><Check size={11} strokeWidth={3} color="var(--surface)" /></span>;
   if (status === 'in_progress') return <span className={base} style={{ boxShadow: 'inset 0 0 0 2px var(--accent)', background: 'var(--surface)' }}><span className="size-[6px] rounded-full bg-accent" /></span>;
   if (status === 'blocked') return <span className={base} style={{ background: 'var(--bad)' }} />;
   return <span className={base} style={{ boxShadow: 'inset 0 0 0 2px var(--line-strong)', background: 'var(--surface)' }} />;
