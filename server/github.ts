@@ -398,6 +398,24 @@ export function githubContext(pid: number) {
   };
 }
 
+/** README de chaque dépôt actif du projet, lu sur GitHub (lecture seule : rien n'est jamais écrit). */
+export async function projectReadmes(pid: number) {
+  if (!account()) return { connected: false, readmes: [] };
+  const repos = all('SELECT * FROM gh_repos WHERE project_id=? AND removed_at IS NULL ORDER BY id', pid);
+  const readmes = await Promise.all(repos.map(async (r) => {
+    try {
+      const x = await gh(`/repos/${r.full_name}/readme`);
+      const content = Buffer.from(String(x.content ?? ''), (x.encoding ?? 'base64') as BufferEncoding).toString('utf8');
+      const branch = r.default_branch || 'main';
+      const dir = String(x.path).includes('/') ? String(x.path).replace(/[^/]*$/, '') : '';
+      return { repo: r.full_name, path: x.path, html_url: x.html_url, raw_base: r.private ? `/api/projects/${pid}/readme/asset/${r.id}/${dir}` : `https://raw.githubusercontent.com/${r.full_name}/${branch}/${dir}`, blob_base: `https://github.com/${r.full_name}/blob/${branch}/${dir}`, edit_url: `https://github.com/${r.full_name}/edit/${encodeURIComponent(branch)}/${x.path}`, content };
+    } catch (e: any) {
+      return { repo: r.full_name, error: e.status === 404 ? 'Aucun README dans ce dépôt.' : e.message };
+    }
+  }));
+  return { connected: true, readmes };
+}
+
 /* ── Routes (interface utilisateur) ── */
 export const github = Router();
 github.get('/github/account', wrap(() => accountOut()));
@@ -408,6 +426,19 @@ github.get('/projects/:pid/github', wrap((req) => {
   const pid = id(req.params.pid);
   return { account: accountOut(), repos: listRepos(pid, req.query.removed === '1'), links: listLinks(pid), signals: githubSignals(pid) };
 }));
+const MIME: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon' };
+/** Images d'un README de dépôt privé : lues sur GitHub (lecture seule), uniquement pour un dépôt lié au projet, uniquement des images. */
+github.get('/projects/:pid/readme/asset/:rid/*file', wrap(async (req, res) => {
+  const r = oneRepo(id(req.params.rid));
+  if (r.project_id !== id(req.params.pid) || r.removed_at) throw notFound('Dépôt');
+  const file = ([] as string[]).concat((req.params as any).file).join('/');
+  const type = MIME[file.split('.').pop()?.toLowerCase() ?? ''];
+  if (!type || file.split('/').includes('..')) throw new HttpError(400, 'Seules les images du dépôt sont servies');
+  const x = await gh(`/repos/${r.full_name}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(r.default_branch || 'main')}`, { cache: false });
+  res.set('content-type', type).set('cache-control', 'private, max-age=600').set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+    .send(Buffer.from(String(x.content ?? ''), 'base64'));
+}));
+github.get('/projects/:pid/readme', wrap(async (req) => projectReadmes(id(req.params.pid))));
 github.post('/projects/:pid/github/repos', wrap(async (req, res) => { res.status(201); return addRepo(id(req.params.pid), req.body); }));
 github.post('/projects/:pid/github/sync', wrap(async (req) => syncProject(id(req.params.pid))));
 github.patch('/github/repos/:id', wrap((req) => updateRepo(id(req.params.id), req.body)));

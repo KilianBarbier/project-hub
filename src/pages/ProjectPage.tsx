@@ -17,6 +17,7 @@ import { Maturity } from './project/Maturity';
 import { Locations } from './project/Locations';
 import { GitHub } from './project/GitHub';
 import { Memory } from './project/Memory';
+import { Readme } from './project/Readme';
 
 const TABS = [
   { to: '', label: "Vue d'ensemble" },
@@ -83,7 +84,14 @@ export function ProjectPage() {
               <button className="btn" onClick={() => setEditing(true)}>Modifier</button>
             </div>
           </div>
-          <nav className="flex gap-0.5 mt-5 mb-4 p-1 w-fit max-w-full rounded-xl bg-sunken border border-line overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
+          <div className="flex items-center gap-2 mt-5 mb-4">
+          <NavLink to={`/p/${p.id}/readme`} title="README (GitHub)" aria-label="README"
+            className={({ isActive }) => `shrink-0 size-[42px] grid place-items-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:underline ${isActive ? 'bg-text text-bg border-text' : 'bg-sunken border-line text-text-2 hover:text-text hover:bg-hover'}`}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z" /><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z" />
+            </svg>
+          </NavLink>
+          <nav className="flex gap-0.5 p-1 min-w-0 w-fit max-w-full rounded-xl bg-sunken border border-line overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
             {TABS.map((t) => (
               <NavLink key={t.to} to={t.to ? `/p/${p.id}/${t.to}` : `/p/${p.id}`} end
                 className={({ isActive }) => `px-3 py-1.5 rounded-lg text-[13.5px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:underline underline-offset-4 ${isActive ? 'bg-text text-bg font-semibold' : 'text-text-2 hover:text-text hover:bg-hover'}`}>
@@ -93,6 +101,7 @@ export function ProjectPage() {
               </NavLink>
             ))}
           </nav>
+          </div>
         </div>
       </header>
 
@@ -109,6 +118,7 @@ export function ProjectPage() {
           <Route path="github" element={<GitHub pid={p.id} />} />
           <Route path="memory" element={<Memory pid={p.id} />} />
           <Route path="history" element={<History pid={p.id} />} />
+          <Route path="readme" element={<Readme pid={p.id} />} />
         </Routes>
       </div>
 
