@@ -145,7 +145,7 @@ function Ring({ value, size = 88, stroke = 8, small }: { value: number; size?: n
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, m = size / 2;
   return (
     <svg width={size} height={size} className="shrink-0" role="img" aria-label={`${value} %`}>
-      <circle cx={m} cy={m} r={r} fill="none" stroke="var(--sunken)" strokeWidth={stroke} />
+      <circle cx={m} cy={m} r={r} fill="none" stroke="var(--line-strong)" strokeWidth={stroke} />
       {value > 0 && <circle cx={m} cy={m} r={r} fill="none" stroke="var(--text)" strokeWidth={stroke} strokeLinecap="round"
         strokeDasharray={`${(c * value) / 100} ${c}`} transform={`rotate(-90 ${m} ${m})`} />}
       <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" className={display}
@@ -180,7 +180,7 @@ function ProjectCard({ p }: { p: any }) {
 
       <div className="mt-6">
         <div className="flex justify-between text-[12px] mb-2"><span className="font-semibold">Fonctionnalités</span><span className="text-text-3">{f.validated}/{f.total} validées</span></div>
-        <div className="flex h-2 rounded-full overflow-hidden gap-[2px] bg-sunken">
+        <div className="flex h-2 rounded-full overflow-hidden gap-[2px] bg-line">
           {parts.map((x) => <span key={x.label} style={{ flex: x.n, background: x.color }} title={`${x.n} ${x.label}`} />)}
         </div>
       </div>
@@ -193,7 +193,7 @@ function ProjectCard({ p }: { p: any }) {
 
       <div className="mt-auto pt-5">
         {s.next_step
-          ? <p className="text-[13px] rounded-lg bg-sunken px-3.5 py-2.5 truncate"><span className="text-text-3">Ensuite · </span><span className="font-medium">{s.next_step.title}</span></p>
+          ? <p className="text-[13px] rounded-lg bg-hover px-3.5 py-2.5 truncate"><span className="text-text-3">Ensuite · </span><span className="font-medium">{s.next_step.title}</span></p>
           : <p className="text-[12px] text-text-3">Aucune étape planifiée</p>}
       </div>
     </Link>
