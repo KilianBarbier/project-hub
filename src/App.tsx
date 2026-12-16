@@ -37,7 +37,7 @@ export function App() {
       <aside className="border-r border-line bg-sunken flex flex-col min-h-0 max-[900px]:hidden">
         <div className="h-[52px] px-4 flex items-center gap-2 border-b border-line">
           <Mark />
-          <span className="font-semibold tracking-[-0.01em]">Project Hub</span>
+          <span className="font-[family-name:var(--font-display)] font-bold tracking-[-0.02em]">Project Hub</span>
         </div>
         <nav className="p-2 space-y-px">
           <SideLink to="/" end>Vue d'ensemble</SideLink>
@@ -46,7 +46,7 @@ export function App() {
           </button>
           <SideLink to="/proposals">
             <span className="flex-1">Propositions</span>
-            {settings?.pending_proposals > 0 && <span className="num text-[11.5px] px-1.5 rounded bg-accent-soft text-accent">{settings.pending_proposals}</span>}
+            {settings?.pending_proposals > 0 && <span className="num text-[11.5px] px-1.5 rounded bg-brand text-white font-semibold">{settings.pending_proposals}</span>}
           </SideLink>
           <SideLink to="/settings">Données et intégration</SideLink>
         </nav>
@@ -113,8 +113,8 @@ function SideLink({ to, end, children }: { to: string; end?: boolean; children: 
 function Mark() {
   return (
     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-      <rect x="1" y="1" width="16" height="16" rx="4" fill="var(--accent)" />
-      <path d="M5 12V6M9 12V8M13 12V4.5" stroke="var(--accent-fg)" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="1" y="1" width="16" height="16" rx="4" fill="var(--brand)" />
+      <path d="M5 12V6M9 12V8M13 12V4.5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }
