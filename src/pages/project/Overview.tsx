@@ -113,7 +113,7 @@ export function Overview({ p }: { p: any }) {
             <Info k="Créé le" v={date(p.created_at)} />
             <Info k="Mis à jour" v={date(p.updated_at)} />
             <Info k="Catégorie" v={p.category || '—'} />
-            {p.path && <Info k="Dossier" v={<span className="num text-[12px] break-all">{p.path}</span>} />}
+            <Info k="Emplacements" v={<Link to={`/p/${p.id}/locations`} className="hover:underline">{p.locations_count ? `${p.locations_count} suivi(s)${p.locations_unconfirmed ? ` · ${p.locations_unconfirmed} à confirmer` : ''}` : 'Aucun'}</Link>} />
             <Info k="Problèmes ouverts" v={<span className="num">{s.issues.open}</span>} />
           </dl>
         </section>

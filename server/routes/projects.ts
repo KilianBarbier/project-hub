@@ -30,6 +30,8 @@ export function createProject(input: z.infer<typeof ProjectCreate>, actor = 'use
   const r = run(`INSERT INTO projects (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, ...cols.map((c) => (input as any)[c]));
   const pid = Number(r.lastInsertRowid);
   log({ project_id: pid, entity: 'project', entity_id: pid, action: 'create', summary: `Projet « ${input.name} » créé`, actor });
+  // Compatibilité : un chemin unique fourni à la création devient un emplacement au rôle non identifié.
+  if (input.path?.trim()) run(`INSERT INTO locations (project_id, path) VALUES (?, ?)`, pid, input.path.trim());
   return getProject(pid);
 }
 
@@ -68,7 +70,8 @@ projects.post('/', wrap((req, res) => { res.status(201); return createProject(pa
 
 projects.get('/:id', wrap((req) => {
   const p = getProject(id(req.params.id));
-  return { ...p, summary: summarize(p) };
+  const loc = get(`SELECT COUNT(*) n, SUM(role_state!='confirmed') u FROM locations WHERE project_id=? AND removed_at IS NULL`, p.id)!;
+  return { ...p, summary: summarize(p), locations_count: loc.n, locations_unconfirmed: loc.u ?? 0 };
 }));
 
 projects.patch('/:id', wrap((req) => updateProject(id(req.params.id), parse(ProjectUpdate, req.body))));

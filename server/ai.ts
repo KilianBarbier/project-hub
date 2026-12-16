@@ -9,6 +9,7 @@ import { summarize } from './summary.ts';
 import { getProject, createProject, updateProject, ProjectCreate } from './routes/projects.ts';
 import { phases, tasks, features, issues, requests, setTaskDeps, setAnalysis, setMaturity, tasksWithDeps, requestOut } from './routes/entities.ts';
 import { HELP } from './ai-help.ts';
+import { locationsContext, listLocations, createLocation, updateLocation, checkProject, compareLocations, saveReport, getReport, listReports } from './locations.ts';
 
 /* ── Jeton d'accès ── */
 export const TOKEN_PATH = path.join(DATA_DIR, 'token.txt');
@@ -37,7 +38,9 @@ export function context(pid: number) {
   const cur = s.current_phase;
   const open = tks.filter((t) => t.status !== 'done');
   return {
-    project: { id: p.id, name: p.name, goal: p.goal, status: p.status, release_stage: p.release_stage, version: p.version, path: p.path, description: p.description },
+    project: { id: p.id, name: p.name, goal: p.goal, status: p.status, release_stage: p.release_stage, version: p.version, description: p.description },
+    locations: locationsContext(pid),
+    location_actions: locationActions(pid),
     state: { progress: s.progress, health: s.health, signals: s.signals.map((x) => x.text), tasks: s.tasks },
     phases: phs.map((ph) => ({ id: ph.id, name: ph.name, status: ph.status, ...(ph.id === cur?.id && ph.criteria ? { criteria: ph.criteria } : {}) })),
     next_tasks: open
@@ -55,10 +58,25 @@ export function context(pid: number) {
   };
 }
 
+/** Ce que Claude doit faire sur les emplacements en début de session (vide = rien à demander). */
+function locationActions(pid: number) {
+  const locs = listLocations(pid);
+  const out: string[] = [];
+  const unid = locs.filter((l) => l.role_state === 'unidentified');
+  const prop = locs.filter((l) => l.role_state === 'proposed');
+  const gone = locs.filter((l) => l.status === 'inaccessible');
+  const stale = locs.filter((l) => !l.checked_at || Date.now() - Date.parse(l.checked_at.replace(' ', 'T') + 'Z') > 864e5);
+  if (stale.length) out.push(`Vérifier les emplacements (${stale.map((l) => l.id).join(', ')}) : POST /projects/${pid}/locations/check`);
+  if (gone.length) out.push(`Signaler à l'utilisateur les emplacements inaccessibles : ${gone.map((l) => l.path).join(' ; ')}`);
+  if (unid.length) out.push(`Examiner et proposer un rôle (proposed_roles) pour : ${unid.map((l) => l.path).join(' ; ')}, puis demander confirmation`);
+  if (prop.length) out.push(`Rôles proposés en attente de confirmation par l'utilisateur : ${prop.map((l) => l.path).join(' ; ')} (ne pas reproposer)`);
+  return out;
+}
+
 /* ── Synchronisation groupée ── */
 const Op = z.object({
   op: z.enum(['create', 'update', 'note', 'deps', 'maturity', 'analysis']),
-  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request']).optional(),
+  type: z.enum(['project', 'phase', 'task', 'feature', 'issue', 'request', 'location']).optional(),
   id: z.union([z.number().int().positive(), z.string().regex(/^\$\w+$/)]).optional(),
   ref: z.string().regex(/^\w+$/).optional(),
   data: z.record(z.string(), z.any()).default({}),
@@ -100,7 +118,8 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
       let out: any;
       switch (o.op) {
         case 'create': {
-          if (!o.type || o.type === 'project') throw new HttpError(400, 'create : type requis (phase, task, feature, issue, request)');
+          if (!o.type || o.type === 'project') throw new HttpError(400, 'create : type requis (phase, task, feature, issue, request, location)');
+          if (o.type === 'location') { out = createLocation(pid, { ...o.data, reason }, ACTOR); if (o.ref) refs.set(o.ref, out.id); break; }
           const { depends_on, ...data } = o.data;
           out = ENT[o.type].create(pid, { ...data, reason }, ACTOR);
           if (o.type === 'task' && Array.isArray(depends_on)) setTaskDeps(out.id, depends_on, ACTOR);
@@ -110,6 +129,7 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
         case 'update': {
           if (!o.type || !o.id) throw new HttpError(400, 'update : type et id requis');
           if (o.type === 'project') { if (o.id !== pid) throw new HttpError(400, 'Projet différent du project_id du lot'); out = updateProject(pid, { ...o.data, reason }, ACTOR); break; }
+          if (o.type === 'location') { owned('locations', o.id); out = updateLocation(o.id, { ...o.data, reason }, ACTOR); break; }
           owned(o.type + 's', o.id);
           const { depends_on, ...data } = o.data;
           out = Object.keys(data).length ? ENT[o.type].update(o.id, { ...data, reason }, ACTOR) : ENT[o.type].one(o.id);
@@ -163,6 +183,9 @@ function guard(o: any) {
   if (o.op === 'maturity' && d.status === 'validated' && !o.evidence) {
     throw new HttpError(403, 'Valider une dimension de maturité exige « evidence ».');
   }
+  if (o.type === 'location' && (d.roles !== undefined || d.role_state === 'confirmed')) {
+    throw new HttpError(403, 'Claude propose (proposed_roles) ; seul l’utilisateur confirme les rôles d’un emplacement.');
+  }
   if (o.type === 'phase' && o.op === 'create') {
     throw new HttpError(403, 'Modifier la structure de la roadmap (nouvelle phase) passe par une proposition : POST /api/ai/proposals.');
   }
@@ -183,6 +206,7 @@ const Proposal = z.object({
     issues: z.array(z.object({ title: z.string().min(1), plain: z.string().default(''), description: z.string().default(''), kind: z.enum(['bug', 'security', 'debt', 'performance', 'ux', 'investigate']).default('investigate'), severity: z.enum(['minor', 'moderate', 'major', 'critical']).default('moderate') })).default([]),
     to_verify: z.array(z.string()).default([]),
     risks: z.array(z.string()).default([]),
+    locations: z.array(z.object({ path: z.string().min(2), name: z.string().default(''), description: z.string().default(''), proposed_roles: z.array(z.string()).default([]), proposal_note: z.string().default('') })).default([]),
   }).optional(),
 }).refine((p) => (p.kind === 'import' ? !!p.import : !!p.ops?.length && !!p.project_id), { message: 'roadmap : project_id + ops requis · import : import requis' });
 
@@ -217,7 +241,7 @@ export function decideProposal(prid: number, accept: boolean, reason?: string) {
 
 function importProject(p: any) {
   const imp = p.import;
-  const proj = createProject({ ...imp.project, notes: [imp.project.notes, p.summary, imp.risks.length ? `Risques identifiés :\n- ${imp.risks.join('\n- ')}` : ''].filter(Boolean).join('\n\n') }, ACTOR);
+  const proj = createProject({ ...imp.project, path: imp.locations.length ? '' : imp.project.path, notes: [imp.project.notes, p.summary, imp.risks.length ? `Risques identifiés :\n- ${imp.risks.join('\n- ')}` : ''].filter(Boolean).join('\n\n') }, ACTOR);
   const pid = proj.id;
   const UNC = '[À vérifier] ';
   imp.phases.forEach((ph: any, i: number) => {
@@ -226,6 +250,8 @@ function importProject(p: any) {
   });
   for (const f of imp.features) features.create(pid, { name: f.name, description: f.description, status: f.status, priority: f.priority, notes: f.uncertain ? 'À vérifier : état déduit de l’analyse du code, non confirmé.' : '' }, ACTOR);
   for (const i of imp.issues) issues.create(pid, { ...i, status: 'to_analyze' }, ACTOR);
+  // Emplacements : rôles seulement proposés, jamais confirmés à l'import.
+  for (const l of imp.locations) createLocation(pid, { path: l.path, name: l.name, description: l.description, proposed_roles: l.proposed_roles, proposal_note: l.proposal_note }, ACTOR);
   if (imp.to_verify.length) {
     const ph = phases.create(pid, { name: 'Points à vérifier', description: 'Éléments incertains relevés lors de l’import.', position: imp.phases.length + 1 }, ACTOR);
     imp.to_verify.forEach((t: string) => tasks.create(pid, { title: UNC + t, phase_id: ph.id }, ACTOR));
@@ -240,7 +266,8 @@ ai.use(requireToken);
 ai.get('/help', (_req, res) => res.type('text/markdown; charset=utf-8').send(HELP));
 ai.get('/projects', wrap(() => all(`SELECT * FROM projects WHERE status!='archived' ORDER BY updated_at DESC`).map((p) => {
   const s = summarize(p);
-  return { id: p.id, name: p.name, status: p.status, release_stage: p.release_stage, progress: s.progress, health: s.health, next: s.next_step?.title ?? null, path: p.path };
+  return { id: p.id, name: p.name, status: p.status, release_stage: p.release_stage, progress: s.progress, health: s.health, next: s.next_step?.title ?? null,
+    paths: all(`SELECT path FROM locations WHERE project_id=? AND removed_at IS NULL`, p.id).map((l) => l.path) };
 })));
 ai.get('/context/:id', wrap((req) => context(id(req.params.id))));
 ai.get('/projects/:id/:what', wrap((req) => {
@@ -252,10 +279,16 @@ ai.get('/projects/:id/:what', wrap((req) => {
     case 'features': return features.list(pid);
     case 'issues': return issues.list(pid);
     case 'requests': return requests.list(pid).map(requestOut);
+    case 'locations': return listLocations(pid, req.query.removed === '1');
+    case 'location-reports': return listReports(pid);
     case 'activity': return all(`SELECT * FROM activity WHERE project_id=? ORDER BY id DESC LIMIT ?`, pid, Math.min(Number(req.query.limit) || 30, 200));
     default: throw new HttpError(404, 'Ressource inconnue : tasks, phases, features, issues, requests, activity');
   }
 }));
+ai.post('/projects/:id/locations/check', wrap((req) => checkProject(id(req.params.id), ACTOR).map((l) => ({ id: l.id, path: l.path, status: l.status, last_modified: l.last_modified, git: l.git }))));
+ai.post('/projects/:id/locations/compare', wrap(async (req) => compareLocations(id(req.params.id), req.body, ACTOR)));
+ai.post('/projects/:id/location-reports', wrap((req, res) => { res.status(201); return saveReport(id(req.params.id), req.body, ACTOR); }));
+ai.get('/location-reports/:id', wrap((req) => getReport(id(req.params.id))));
 ai.post('/sync', wrap((req) => { const b = SyncBody.parse(req.body); return applyOps(b.project_id, b.ops, { dryRun: b.dry_run }); }));
 ai.post('/requests', wrap((req, res) => {
   const { project_id, ...rest } = z.object({ project_id: z.number().int().positive() }).passthrough().parse(req.body);

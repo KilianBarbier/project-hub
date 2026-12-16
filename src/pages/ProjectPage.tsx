@@ -12,6 +12,7 @@ import { Features } from './project/Features';
 import { Issues } from './project/Issues';
 import { Requests } from './project/Requests';
 import { Maturity } from './project/Maturity';
+import { Locations } from './project/Locations';
 
 const TABS = [
   { to: '', label: "Vue d'ensemble" },
@@ -20,6 +21,7 @@ const TABS = [
   { to: 'issues', label: 'Problèmes' },
   { to: 'requests', label: 'Demandes' },
   { to: 'maturity', label: 'Maturité' },
+  { to: 'locations', label: 'Emplacements' },
   { to: 'history', label: 'Historique' },
 ];
 
@@ -75,7 +77,7 @@ export function ProjectPage() {
               <button className="btn" onClick={() => setEditing(true)}>Modifier</button>
             </div>
           </div>
-          <nav className="flex gap-1 mt-5 -mb-px overflow-x-auto" aria-label="Sections du projet">
+          <nav className="flex gap-1 mt-5 -mb-px overflow-x-auto [scrollbar-width:none]" aria-label="Sections du projet">
             {TABS.map((t) => (
               <NavLink key={t.to} to={t.to ? `/p/${p.id}/${t.to}` : `/p/${p.id}`} end
                 className={({ isActive }) => `px-2.5 pb-2.5 pt-1 text-[13.5px] border-b-2 whitespace-nowrap transition-colors ${isActive ? 'border-[var(--text)] text-text font-medium' : 'border-transparent text-text-2 hover:text-text'}`}>
@@ -96,6 +98,7 @@ export function ProjectPage() {
           <Route path="issues" element={<Issues pid={p.id} />} />
           <Route path="requests" element={<Requests pid={p.id} />} />
           <Route path="maturity" element={<Maturity p={p} />} />
+          <Route path="locations" element={<Locations pid={p.id} />} />
           <Route path="history" element={<History pid={p.id} />} />
         </Routes>
       </div>

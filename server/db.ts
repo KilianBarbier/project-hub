@@ -135,11 +135,44 @@ CREATE TABLE IF NOT EXISTS activity (
   actor TEXT NOT NULL DEFAULT 'user',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS locations (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  roles TEXT NOT NULL DEFAULT '[]',
+  role_state TEXT NOT NULL DEFAULT 'unidentified',
+  proposed_roles TEXT NOT NULL DEFAULT '[]',
+  proposal_note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  prev_status TEXT,
+  added_at TEXT NOT NULL DEFAULT (datetime('now')),
+  checked_at TEXT,
+  last_modified TEXT,
+  has_git INTEGER,
+  git TEXT,
+  removed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_locations_project ON locations(project_id);
+CREATE TABLE IF NOT EXISTS location_reports (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  location_ids TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  report TEXT NOT NULL,
+  actor TEXT NOT NULL DEFAULT 'user',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id, created_at DESC);
 `;
 
 function migrate(d: DatabaseSync) {
   d.exec(SCHEMA);
+  // Migration non destructive : l'ancien chemin unique devient un emplacement au rôle non identifié.
+  d.exec(`INSERT INTO locations (project_id, path, name, added_at)
+    SELECT p.id, p.path, '', p.created_at FROM projects p
+    WHERE p.path != '' AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.project_id = p.id)`);
 }
 
 export let db = open();

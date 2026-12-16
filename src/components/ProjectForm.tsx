@@ -19,7 +19,7 @@ export function ProjectForm({ open, onClose, project, onSaved }: { open: boolean
     if (!f.name.trim()) return setErr('Le nom du projet est obligatoire.');
     setBusy(true);
     try {
-      const body = { name: f.name, description: f.description, category: f.category, goal: f.goal, version: f.version, path: f.path, ...(project ? { status: f.status } : {}) };
+      const body = { name: f.name, description: f.description, category: f.category, goal: f.goal, version: f.version, ...(project ? { status: f.status } : { path: f.path }) };
       const saved = project ? await api.patch(`/projects/${project.id}`, body) : await api.post('/projects', body);
       toast(project ? 'Projet mis à jour' : `Projet « ${saved.name} » créé`);
       invalidate();
@@ -51,7 +51,7 @@ export function ProjectForm({ open, onClose, project, onSaved }: { open: boolean
             </select>
           </Field>
         )}
-        <Field label="Dossier du projet" hint="Chemin local, utilisé par Claude pour analyser le code."><input className="input num !text-[12.5px]" value={f.path} onChange={set('path')} placeholder="C:\Users\…\mon-projet" /></Field>
+        {!project && <Field label="Dossier du projet" hint="Facultatif. D'autres emplacements pourront être ajoutés dans l'onglet Emplacements."><input className="input num !text-[12.5px]" value={f.path} onChange={set('path')} placeholder="C:\Users\…\mon-projet" /></Field>}
         {err && <div className="text-[13px] text-bad">{err}</div>}
         <button type="submit" hidden />
       </form>

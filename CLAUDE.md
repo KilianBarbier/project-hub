@@ -19,7 +19,9 @@ curl -s -H "$H" -H 'content-type: application/json' --data-binary @ops.json http
 Écrire le JSON dans un fichier (`--data-binary @fichier`) évite les problèmes de guillemets sous Windows.
 
 ### Déroulé d'une session
-1. **Début** : `GET /projects`, retrouver le projet par son `path`, puis `GET /context/{id}`. Ne pas relire le code entier pour savoir où on en est.
+1. **Début** : `GET /projects`, retrouver le projet dont un des `paths` contient le dossier courant, puis `GET /context/{id}`. Ne pas relire le code entier pour savoir où on en est.
+   - Traiter `location_actions` (si non vide) : vérifier les emplacements, signaler ceux devenus inaccessibles, proposer un rôle pour ceux non identifiés et **demander confirmation une seule fois**. Ne pas reposer la question pour un rôle déjà confirmé ou une proposition en attente.
+   - Ne jamais choisir silencieusement une source principale : si aucun emplacement n'a de rôle confirmé, demander où travailler.
 2. **Pendant** : travailler sur les `next_tasks`. Ne rien écrire tant que le travail n'est pas fait.
 3. **Fin** : un seul `POST /sync` regroupant les statuts des tâches, les fonctionnalités, les problèmes trouvés et une `note` de résumé de session. Tester d'abord avec `"dry_run": true` si le lot est gros.
 
@@ -31,12 +33,18 @@ curl -s -H "$H" -H 'content-type: application/json' --data-binary @ops.json http
 - Interdit : déclarer `ready`/`released`, archiver, supprimer, accepter/refuser/planifier une demande, créer une phase directement. Les changements de structure de roadmap passent par `POST /proposals` (l'utilisateur valide dans l'interface).
 - Pour les problèmes, remplir `plain` : une explication compréhensible par un non-spécialiste.
 
+### Emplacements multiples
+Un projet peut être réparti sur plusieurs dossiers (code, sauvegardes, corpus, outils…). Tout est en lecture seule : ne jamais déplacer, fusionner, écraser ni supprimer leurs fichiers.
+- Proposer un rôle : op `update` type `location` avec `proposed_roles` + `proposal_note` (indices observés). L'utilisateur confirme dans l'onglet **Emplacements**.
+- Comparer : `POST /projects/{id}/locations/compare` (SHA-256, fichiers absents/différents, Git). Les dates et les commits ne sont jamais une preuve suffisante de récence ni de fonctionnement : croiser empreintes, Git (y compris modifications non commitées) et versions documentées.
+- Si un dossier pertinent n'est pas suivi, proposer de l'ajouter (op `create` type `location`, rôles seulement proposés).
+
 ### Demandes de chantier
 L'utilisateur dépose des idées en texte libre. Pour les analyser : `GET /context/{id}` (champ `requests`), puis op `analysis` dans `/sync` (compréhension, faisabilité, intérêt, difficulté, dépendances, risques, impacts, conflits, mise en œuvre, intégration roadmap, `suggested_tasks`). La demande passe « À valider » ; c'est l'utilisateur qui l'accepte et la transforme en tâches.
 
 ### Importer un projet existant
 1. Analyser le dossier : structure, technologies, fonctionnalités identifiables, modules, documentation, tests présents, problèmes apparents, parties incomplètes.
-2. `POST /api/ai/proposals` avec `kind: "import"` (format dans `/help`). Ce qui est déduit sans être confirmé porte `uncertain: true` ; les doutes vont dans `to_verify`. Aucune fonctionnalité importée n'est `validated` : utiliser `implemented`/`to_test` au mieux.
+2. `POST /api/ai/proposals` avec `kind: "import"` (format dans `/help`), y compris `locations` si le projet est réparti sur plusieurs dossiers (rôles seulement proposés). Ce qui est déduit sans être confirmé porte `uncertain: true` ; les doutes vont dans `to_verify`. Aucune fonctionnalité importée n'est `validated` : utiliser `implemented`/`to_test` au mieux.
 3. Dire à l'utilisateur d'ouvrir **Propositions** dans Project Hub pour valider l'import.
 
 ### Snippet à ajouter dans le CLAUDE.md d'un projet suivi

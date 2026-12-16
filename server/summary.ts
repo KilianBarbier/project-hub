@@ -44,6 +44,10 @@ export function summarize(p: Row) {
   if (p.status === 'active' && !tasks.total && !featTotal) signals.push({ level: 'watch', text: 'Roadmap et fonctionnalités non définies' });
   if (p.status === 'active' && !next && tasks.total > tasks.done) signals.push({ level: 'watch', text: 'Aucune prochaine étape définie' });
 
+  const locs = get(`SELECT SUM(status='inaccessible') gone, SUM(role_state='proposed') prop, SUM(role_state='unidentified') unid FROM locations WHERE project_id=? AND removed_at IS NULL`, id)!;
+  if (locs.gone) signals.push({ level: 'watch', text: `${locs.gone} emplacement${locs.gone > 1 ? 's' : ''} inaccessible${locs.gone > 1 ? 's' : ''}` });
+  if (locs.prop) signals.push({ level: 'watch', text: `${locs.prop} rôle${locs.prop > 1 ? 's' : ''} d'emplacement à confirmer` });
+
   const health = p.status !== 'active' ? 'idle' : signals.some((s) => s.level === 'attention') ? 'attention' : signals.length ? 'watch' : 'good';
 
   return {

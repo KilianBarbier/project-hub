@@ -9,7 +9,8 @@ export const notFound = (what: string) => new HttpError(404, `${what} introuvabl
 export const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
   try {
     const out = fn(req, res);
-    if (out !== undefined && !res.headersSent) res.json(out);
+    if (out instanceof Promise) out.then((v) => { if (v !== undefined && !res.headersSent) res.json(v); }, next);
+    else if (out !== undefined && !res.headersSent) res.json(out);
   } catch (e) { next(e); }
 };
 

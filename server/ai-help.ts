@@ -3,9 +3,9 @@ export const HELP = `# Project Hub — API pour Claude
 Base : http://127.0.0.1:4317/api/ai · JSON UTF-8 · En-tête requis : \`Authorization: Bearer <jeton>\` (fichier data/token.txt du dossier Project Hub). Seul /help est public.
 
 ## Lire (le moins de tokens possible)
-- GET /projects → liste compacte {id, name, status, progress, health, next, path}
+- GET /projects → liste compacte {id, name, status, progress, health, next, paths[]} (retrouver le projet via un de ses emplacements)
 - GET /context/{id} → résumé utile au travail : objectif, état, phases, 12 prochaines tâches, fonctionnalités non validées, problèmes ouverts, demandes, bloquants de publication, activité récente. **Commencer par là.**
-- GET /projects/{id}/{tasks|phases|features|issues|requests|activity} → détail, seulement si nécessaire.
+- GET /projects/{id}/{tasks|phases|features|issues|requests|locations|location-reports|activity} → détail, seulement si nécessaire.
 
 ## Écrire : POST /sync (un seul appel, transaction tout-ou-rien)
 \`\`\`json
@@ -39,6 +39,17 @@ Base : http://127.0.0.1:4317/api/ai · JSON UTF-8 · En-tête requis : \`Authori
 - Interdit à Claude : déclarer un projet ready/released, archiver, accepter/refuser/planifier une demande, supprimer quoi que ce soit, créer une phase directement.
 - Changement de structure de roadmap → POST /proposals (l'utilisateur valide dans l'interface).
 
+## Emplacements (un projet = plusieurs dossiers locaux)
+- Le contexte contient \`locations\` (chemin, rôles, role_state, statut, dernière vérification, Git) et \`location_actions\` : **la liste de ce qu'il faut faire en début de session**. Vide = rien à demander à l'utilisateur.
+- role_state : unidentified | proposed | confirmed. status : active | temporary | archived | inaccessible. Rôles = texte libre (plusieurs possibles), ex. « source principale », « sauvegarde », « corpus », « benchmarks » — jamais attribués par défaut.
+- POST /projects/{id}/locations/check → vérifie accessibilité, Git (sans verrou), dernière modification.
+- POST /projects/{id}/locations/compare {"location_ids":[1,2],"subpath":"","max_hash_mb":2048} → présence par fichier, SHA-256 des fichiers communs, fichiers différents/absents, Git. Lecture seule. Rapport conservé.
+- POST /projects/{id}/location-reports {"location_ids":[…],"title":"…","report":{…}} → enregistrer une analyse croisée rédigée.
+- Sync : {"op":"create","type":"location","data":{"path":"C:/…","name":"…","proposed_roles":["sauvegarde"],"proposal_note":"pourquoi"}} · {"op":"update","type":"location","id":3,"data":{"proposed_roles":[…],"proposal_note":"…"}}.
+- Claude ne peut PAS : confirmer un rôle, modifier \`roles\` ou le chemin, retirer un emplacement. Il propose ; l'utilisateur confirme dans l'onglet Emplacements.
+- Une date de modification ou un commit récent ne prouvent ni la récence de tout le contenu, ni le fonctionnement. Croiser empreintes, Git, versions documentées.
+- Ne jamais déplacer, fusionner, écraser ou supprimer des fichiers d'un emplacement.
+
 ## Demandes de chantier
 - POST /requests {project_id, title, description} pour consigner une idée.
 - Analyser : op "analysis" dans /sync → la demande passe « À valider ». L'utilisateur accepte et la transforme en tâches.
@@ -50,6 +61,7 @@ Base : http://127.0.0.1:4317/api/ai · JSON UTF-8 · En-tête requis : \`Authori
   "phases":[{"name","description","status","tasks":[{"title","status","priority","uncertain":true}]}],
   "features":[{"name","description","status","priority","uncertain":true}],
   "issues":[{"title","plain","kind","severity"}],
-  "to_verify":["…"], "risks":["…"] }}
+  "to_verify":["…"], "risks":["…"],
+  "locations":[{"path":"C:/…","name":"…","description":"…","proposed_roles":["…"],"proposal_note":"…"}] }}
   Tout élément déduit et non confirmé : "uncertain": true (préfixé « [À vérifier] »). Une fonctionnalité importée n'est jamais "validated".
 `;
