@@ -11,8 +11,14 @@ import { Proposals } from './pages/Proposals';
 import { Settings } from './pages/Settings';
 import { RestartButton } from './components/Restart';
 import { KabeLogo } from './components/KabeLogo';
+import { NewUI } from './pages/NewUI';
 
 export function App() {
+  // /new-ui : proposition d'interface, affichée en plein écran à côté de l'interface actuelle.
+  return useLocation().pathname.startsWith('/new-ui') ? <NewUI /> : <Shell />;
+}
+
+function Shell() {
   const [creating, setCreating] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const nav = useNavigate();
