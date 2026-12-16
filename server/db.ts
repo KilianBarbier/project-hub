@@ -1,0 +1,170 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+export const DATA_DIR = path.resolve(process.env.PH_DATA_DIR ?? 'data');
+mkdirSync(DATA_DIR, { recursive: true });
+export const DB_PATH = path.join(DATA_DIR, 'project-hub.db');
+
+
+
+function open() {
+  const d = new DatabaseSync(DB_PATH);
+  d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  migrate(d);
+  return d;
+}
+
+/** Réouvre la base (après une restauration de sauvegarde). */
+export function reopen() {
+  db.close();
+  db = open();
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  release_stage TEXT NOT NULL DEFAULT 'development',
+  version TEXT NOT NULL DEFAULT '',
+  goal TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS phases (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'todo',
+  criteria TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0,
+  depends_on INTEGER REFERENCES phases(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  phase_id INTEGER REFERENCES phases(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'todo',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  estimate TEXT NOT NULL DEFAULT '',
+  criteria TEXT NOT NULL DEFAULT '',
+  criteria_met INTEGER NOT NULL DEFAULT 0,
+  request_id INTEGER REFERENCES requests(id) ON DELETE SET NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS task_deps (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  depends_on INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  PRIMARY KEY (task_id, depends_on)
+);
+CREATE TABLE IF NOT EXISTS features (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  phase_id INTEGER REFERENCES phases(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  status TEXT NOT NULL DEFAULT 'not_started',
+  criteria TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS issues (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  feature_id INTEGER REFERENCES features(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  plain TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'bug',
+  severity TEXT NOT NULL DEFAULT 'moderate',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  status TEXT NOT NULL DEFAULT 'identified',
+  module TEXT NOT NULL DEFAULT '',
+  solution TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  priority TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  analysis TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS maturity (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  dimension TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'not_started',
+  note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (project_id, dimension)
+);
+CREATE TABLE IF NOT EXISTS proposals (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  entity TEXT NOT NULL,
+  entity_id INTEGER,
+  action TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  actor TEXT NOT NULL DEFAULT 'user',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id, created_at DESC);
+`;
+
+function migrate(d: DatabaseSync) {
+  d.exec(SCHEMA);
+}
+
+export let db = open();
+
+export type Row = Record<string, any>;
+export const all = (sql: string, ...p: any[]) => db.prepare(sql).all(...p) as Row[];
+export const get = (sql: string, ...p: any[]) => db.prepare(sql).get(...p) as Row | undefined;
+export const run = (sql: string, ...p: any[]) => db.prepare(sql).run(...p);
+
+export function tx<T>(fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export function log(e: { project_id?: number | null; entity: string; entity_id?: number | null; action: string; summary: string; reason?: string; actor?: string }) {
+  run(
+    'INSERT INTO activity (project_id, entity, entity_id, action, summary, reason, actor) VALUES (?,?,?,?,?,?,?)',
+    e.project_id ?? null, e.entity, e.entity_id ?? null, e.action, e.summary, e.reason ?? '', e.actor ?? 'user',
+  );
+  if (e.project_id) run("UPDATE projects SET updated_at = datetime('now') WHERE id = ?", e.project_id);
+}
