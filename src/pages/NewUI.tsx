@@ -1,17 +1,18 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '../lib/hooks';
 import { ago } from '../lib/format';
-import { HEALTH, RELEASE_STAGE, label } from '../lib/status';
+import { HEALTH, RELEASE_STAGE, PROJECT_STATUS, label } from '../lib/status';
 import { ErrorState, Skeleton } from '../components/ui';
 import { KabeLogo } from '../components/KabeLogo';
 
 /* Proposition d'interface — /new-ui.
-   Principes : peu de décor (ni bandeau, ni liseré, ni ombre), hiérarchie par la
-   graisse et l'espace, données denses et alignées, couleur réservée à l'état.
-   Le rouge Kabé ne sert qu'à ce qui demande une action. */
+   Grille de tuiles de tailles variées (bento) : gros titres et anneaux, mais sans
+   bandeau, sans liseré latéral, sans ombre. Une seule surface par tuile, bordure fine.
+   Le rouge Kabé ne marque que ce qui demande une action. */
 
 const HEALTH_COLOR: Record<string, string> = { good: 'var(--ok)', watch: 'var(--warn)', attention: 'var(--brand)', idle: 'var(--text-3)' };
 const display = 'font-[family-name:var(--font-display)]';
+const tile = 'rounded-2xl border border-line bg-surface';
 
 export function NewUI() {
   const { data, error, reload } = useQuery<any>('/dashboard');
@@ -19,14 +20,17 @@ export function NewUI() {
   if (!data) return <div className="p-10"><Skeleton rows={8} /></div>;
   const { counts, projects, upcoming, activity, tasks } = data;
   const toVerify = projects.reduce((n: number, p: any) => n + p.summary.features.to_verify, 0);
+  const featTotal = projects.reduce((n: number, p: any) => n + p.summary.features.total, 0);
+  const featOk = projects.reduce((n: number, p: any) => n + p.summary.features.validated, 0);
   const openIssues = projects.reduce((n: number, p: any) => n + p.summary.issues.open, 0);
   const critical = projects.reduce((n: number, p: any) => n + p.summary.issues.critical, 0);
-  const focus = upcoming[0];
+  const taskPct = tasks.total ? Math.round((tasks.done / tasks.total) * 100) : 0;
+  const featPct = featTotal ? Math.round((featOk / featTotal) * 100) : 0;
 
   return (
     <div className="min-h-full bg-bg">
       <header className="border-b border-line">
-        <div className="max-w-[1280px] mx-auto px-6 h-12 flex items-center gap-3">
+        <div className="max-w-[1320px] mx-auto px-6 h-12 flex items-center gap-3">
           <KabeLogo height={14} />
           <span className="text-text-3">/</span>
           <span className="text-[13.5px] font-semibold">Project Hub</span>
@@ -36,65 +40,75 @@ export function NewUI() {
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-6 py-8">
-        {/* Titre + chiffres sur une ligne, sans cartes */}
-        <div className="flex items-end justify-between gap-8 flex-wrap mb-8">
-          <div>
-            <h1 className={`${display} text-[26px] font-bold tracking-[-0.025em]`}>Vue d'ensemble</h1>
-            <p className="text-[13.5px] text-text-2 mt-1">
-              {counts.active} en cours{counts.paused ? ` · ${counts.paused} en pause` : ''}{counts.attention ? ` · ${counts.attention} à débloquer` : ''}
-            </p>
-          </div>
-          <dl className="flex gap-10 max-[700px]:gap-6">
-            <Metric label="Tâches terminées" value={<>{tasks.done}<span className="text-text-3">/{tasks.total}</span></>} />
-            <Metric label="À vérifier" value={toVerify} alert={toVerify > 0} />
-            <Metric label="Problèmes ouverts" value={openIssues} alert={critical > 0} />
-          </dl>
-        </div>
+      <main className="max-w-[1320px] mx-auto px-6 pt-10 pb-16">
+        <h1 className={`${display} text-[44px] leading-none font-extrabold tracking-[-0.035em] max-[700px]:text-[32px]`}>Vue d'ensemble</h1>
+        <p className="text-[14px] text-text-2 mt-3 mb-8">
+          {counts.active} projet{counts.active > 1 ? 's' : ''} en cours{counts.paused ? ` · ${counts.paused} en pause` : ''}
+          {counts.attention ? <> · <span className="text-brand font-medium">{counts.attention} à débloquer</span></> : ' · rien ne bloque'}
+        </p>
 
-        {/* Prochaine action : une ligne, pas un bandeau */}
-        {focus && (
-          <Link to={`/p/${focus.project_id}/roadmap`} className="group flex items-center gap-3 mb-8 text-[13.5px]">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-3">Ensuite</span>
-            <span className="font-semibold group-hover:underline underline-offset-4">{focus.title}</span>
-            <span className="text-text-3">{focus.project_name}</span>
-            <span className="text-text-3 transition-transform group-hover:translate-x-0.5">→</span>
-          </Link>
-        )}
-
-        {/* Projets : tableau dense et aligné */}
-        <section className="mb-12">
-          <div className="grid grid-cols-[minmax(220px,1.6fr)_140px_minmax(160px,1fr)_minmax(140px,1fr)_70px_90px] gap-x-6 px-3 pb-2 text-[11.5px] text-text-3 border-b border-line max-[1000px]:hidden">
-            <span>Projet</span><span>Avancement</span><span>Fonctionnalités</span><span>Phase</span><span className="text-right">Problèmes</span><span className="text-right">Activité</span>
+        {/* Bento : une grande tuile, des petites, la prochaine action */}
+        <section className="grid grid-cols-4 grid-rows-[auto_auto] gap-4 mb-12 max-[1000px]:grid-cols-2">
+          <div className={`${tile} p-6 row-span-2 col-span-2 flex items-center gap-8 max-[700px]:col-span-2 max-[700px]:flex-col max-[700px]:items-start`}>
+            <Ring value={taskPct} size={168} stroke={14} />
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-3">Avancement global</p>
+              <p className={`${display} text-[30px] font-extrabold tracking-[-0.03em] mt-2`}>{tasks.done}<span className="text-text-3">/{tasks.total}</span> tâches</p>
+              <div className="mt-5 flex items-center gap-4">
+                <Ring value={featPct} size={56} stroke={6} small />
+                <div className="text-[13px]">
+                  <p className="font-semibold">{featOk}/{featTotal} fonctionnalités validées</p>
+                  <p className="text-text-3">{toVerify} en attente de vérification</p>
+                </div>
+              </div>
+            </div>
           </div>
-          {projects.map((p: any) => <ProjectRow key={p.id} p={p} />)}
+          <Kpi label="À vérifier" value={toVerify} hint="fonctionnalités codées, pas encore validées" alert={toVerify > 0} />
+          <Kpi label="Problèmes ouverts" value={openIssues} hint={critical ? `${critical} critique${critical > 1 ? 's' : ''}` : 'aucun critique'} alert={critical > 0} />
+          {upcoming[0] ? (
+            <Link to={`/p/${upcoming[0].project_id}/roadmap`} className={`${tile} p-5 col-span-2 group hover:border-line-strong transition-colors flex flex-col justify-between gap-4`}>
+              <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-3 flex justify-between">
+                Prochaine action <span className="normal-case tracking-normal font-normal">{upcoming[0].project_name}</span>
+              </p>
+              <p className={`${display} text-[20px] font-bold tracking-[-0.02em] leading-snug flex items-end justify-between gap-4`}>
+                {upcoming[0].title}<span className="text-text-3 transition-transform group-hover:translate-x-1 shrink-0">→</span>
+              </p>
+            </Link>
+          ) : <Kpi label="Prochaine action" value="—" hint="aucune tâche planifiée" />}
         </section>
 
-        <div className="grid grid-cols-[1.3fr_1fr] gap-12 max-[1000px]:grid-cols-1">
-          <section className="min-w-0">
-            <SectionTitle n={upcoming.length}>Prochaines étapes</SectionTitle>
+        <SectionTitle n={projects.length}>Projets</SectionTitle>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(380px,1fr))] gap-4 mb-12 max-[700px]:grid-cols-1">
+          {projects.map((p: any) => <ProjectCard key={p.id} p={p} />)}
+        </div>
+
+        <div className="grid grid-cols-[1.3fr_1fr] gap-4 max-[1000px]:grid-cols-1">
+          <section className={`${tile} p-6 min-w-0`}>
+            <SectionTitle n={upcoming.length} small>Prochaines étapes</SectionTitle>
             <ol>
               {upcoming.slice(0, 8).map((t: any, i: number) => (
                 <li key={t.id}>
-                  <Link to={`/p/${t.project_id}/roadmap`} className="flex items-baseline gap-3 py-2 px-3 -mx-3 rounded-md hover:bg-hover text-[13.5px]">
-                    <span className="num text-[12px] text-text-3 w-5">{i + 1}</span>
-                    <span className="flex-1 min-w-0 truncate">{t.title}</span>
-                    {(t.priority === 'high' || t.priority === 'critical') && <span className="text-[12px] text-brand">{t.priority === 'critical' ? 'critique' : 'haute'}</span>}
-                    <span className="text-[12px] text-text-3 shrink-0">{t.project_name}</span>
+                  <Link to={`/p/${t.project_id}/roadmap`} className="flex items-baseline gap-4 py-2.5 px-3 -mx-3 rounded-lg hover:bg-hover">
+                    <span className={`${display} text-[18px] font-extrabold w-7 ${i === 0 ? '' : 'text-text-3'}`}>{String(i + 1).padStart(2, '0')}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14px] font-medium truncate">{t.title}</span>
+                      <span className="block text-[12px] text-text-3">{t.project_name}{t.phase_name ? ` · ${t.phase_name}` : ''}</span>
+                    </span>
+                    {(t.priority === 'high' || t.priority === 'critical') && <span className="text-[11.5px] font-semibold text-brand">{t.priority === 'critical' ? 'critique' : 'haute'}</span>}
                   </Link>
                 </li>
               ))}
             </ol>
           </section>
-          <section className="min-w-0">
-            <SectionTitle>Activité</SectionTitle>
+          <section className={`${tile} p-6 min-w-0`}>
+            <SectionTitle small>Activité</SectionTitle>
             <ol>
-              {activity.slice(0, 8).map((a: any) => (
-                <li key={a.id} className="flex gap-3 py-2 text-[13px]">
-                  <span className="text-[12px] text-text-3 w-[70px] shrink-0 pt-px">{ago(a.created_at).replace('il y a ', '')}</span>
+              {activity.slice(0, 7).map((a: any) => (
+                <li key={a.id} className="flex gap-3 py-2">
+                  <span className={`mt-[7px] size-[7px] rounded-full shrink-0 ${a.actor === 'user' ? 'bg-text' : 'bg-text-3'}`} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate">{a.summary}</span>
-                    <span className="text-[12px] text-text-3">{a.project_name} · {a.actor === 'user' ? 'toi' : a.actor}</span>
+                    <span className="block text-[13.5px] truncate">{a.summary}</span>
+                    <span className="text-[12px] text-text-3">{a.project_name} · {a.actor === 'user' ? 'toi' : a.actor} · {ago(a.created_at)}</span>
                   </span>
                 </li>
               ))}
@@ -106,20 +120,41 @@ export function NewUI() {
   );
 }
 
-function SectionTitle({ children, n }: { children: React.ReactNode; n?: number }) {
-  return <h2 className="text-[13px] font-semibold mb-2 flex gap-2">{children}{n !== undefined && <span className="text-text-3 font-normal">{n}</span>}</h2>;
+function SectionTitle({ children, n, small }: { children: React.ReactNode; n?: number; small?: boolean }) {
+  return (
+    <h2 className={`${display} ${small ? 'text-[17px] mb-3' : 'text-[24px] mb-4'} font-extrabold tracking-[-0.025em] flex items-baseline gap-2.5`}>
+      {children}{n !== undefined && <span className="text-[13px] font-semibold text-text-3">{n}</span>}
+    </h2>
+  );
 }
 
-function Metric({ label, value, alert }: { label: string; value: React.ReactNode; alert?: boolean }) {
+function Kpi({ label, value, hint, alert }: { label: string; value: React.ReactNode; hint: string; alert?: boolean }) {
   return (
-    <div>
-      <dt className="text-[12px] text-text-3">{label}</dt>
-      <dd className={`${display} text-[26px] font-bold tracking-[-0.03em] leading-tight mt-0.5 ${alert ? 'text-brand' : ''}`}>{value}</dd>
+    <div className={`${tile} p-5 flex flex-col justify-between gap-4`}>
+      <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-3">{label}</p>
+      <div>
+        <p className={`${display} text-[44px] font-extrabold leading-none tracking-[-0.04em] ${alert ? 'text-brand' : ''}`}>{value}</p>
+        <p className="text-[12.5px] text-text-3 mt-2">{hint}</p>
+      </div>
     </div>
   );
 }
 
-function ProjectRow({ p }: { p: any }) {
+/** Anneau de progression (aucun arc à 0 %). */
+function Ring({ value, size = 88, stroke = 8, small }: { value: number; size?: number; stroke?: number; small?: boolean }) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, m = size / 2;
+  return (
+    <svg width={size} height={size} className="shrink-0" role="img" aria-label={`${value} %`}>
+      <circle cx={m} cy={m} r={r} fill="none" stroke="var(--sunken)" strokeWidth={stroke} />
+      {value > 0 && <circle cx={m} cy={m} r={r} fill="none" stroke="var(--text)" strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={`${(c * value) / 100} ${c}`} transform={`rotate(-90 ${m} ${m})`} />}
+      <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" className={display}
+        style={{ fontSize: small ? 14 : size / 4.6, fontWeight: 800, fill: 'var(--text)', letterSpacing: '-0.03em' }}>{value}%</text>
+    </svg>
+  );
+}
+
+function ProjectCard({ p }: { p: any }) {
   const s = p.summary, f = s.features, h = HEALTH[s.health as keyof typeof HEALTH];
   const rest = Math.max(0, f.total - f.validated - f.to_verify - f.broken);
   const parts = [
@@ -130,33 +165,46 @@ function ProjectRow({ p }: { p: any }) {
   ].filter((x) => x.n > 0);
   const blockers = s.maturity?.blockers?.length ?? 0;
   return (
-    <Link to={`/p/${p.id}`} className="grid grid-cols-[minmax(220px,1.6fr)_140px_minmax(160px,1fr)_minmax(140px,1fr)_70px_90px] gap-x-6 items-center px-3 py-3.5 border-b border-line hover:bg-hover transition-colors max-[1000px]:grid-cols-2 max-[1000px]:gap-y-2">
-      <span className="min-w-0 max-[1000px]:col-span-2">
-        <span className="flex items-center gap-2">
-          <span className="size-[7px] rounded-full shrink-0" style={{ background: HEALTH_COLOR[s.health] }} title={h.label} />
-          <span className="text-[14px] font-semibold truncate">{p.name}</span>
-          {p.version && <span className="num text-[11.5px] text-text-3">v{p.version}</span>}
-        </span>
-        <span className="block text-[12.5px] text-text-3 truncate mt-0.5 pl-[15px]">
-          {s.next_step ? <>Ensuite : <span className="text-text-2">{s.next_step.title}</span></> : h.label}
-        </span>
-      </span>
-      <span className="flex items-center gap-2.5">
-        <span className="flex-1 h-1 rounded-full bg-sunken overflow-hidden"><span className="block h-full bg-text" style={{ width: `${s.progress}%` }} /></span>
-        <span className="num text-[12px] w-9 text-right">{s.progress}%</span>
-      </span>
-      <span title={parts.map((x) => `${x.n} ${x.label}`).join(' · ')}>
-        <span className="flex h-1 gap-[2px] rounded-full overflow-hidden bg-sunken">
-          {parts.map((x) => <span key={x.label} style={{ flex: x.n, background: x.color }} />)}
-        </span>
-        <span className="block text-[12px] text-text-3 mt-1">{f.total ? `${f.validated}/${f.total} validées` : 'aucune'}{f.to_verify ? ` · ${f.to_verify} à vérifier` : ''}</span>
-      </span>
-      <span className="min-w-0 text-[12.5px]">
-        <span className="block truncate">{s.current_phase?.name ?? '—'}</span>
-        <span className="block text-[12px] text-text-3">{blockers ? `${blockers} bloquant${blockers > 1 ? 's' : ''} publication` : label(RELEASE_STAGE, p.release_stage)}</span>
-      </span>
-      <span className={`num text-[13px] text-right ${s.issues.critical ? 'text-brand font-semibold' : ''}`}>{s.issues.open}</span>
-      <span className="text-[12px] text-text-3 text-right">{ago(s.last_activity?.created_at)}</span>
+    <Link to={`/p/${p.id}`} className={`${tile} p-6 hover:border-line-strong transition-colors flex flex-col`}>
+      <div className="flex items-start gap-5">
+        <div className="flex-1 min-w-0">
+          <p className="flex items-center gap-2 text-[12px] text-text-3">
+            <span className="size-[7px] rounded-full" style={{ background: HEALTH_COLOR[s.health] }} />
+            {h.label} · {label(PROJECT_STATUS, p.status)}{p.version ? ` · v${p.version}` : ''}
+          </p>
+          <h3 className={`${display} text-[26px] font-extrabold tracking-[-0.03em] leading-tight mt-1.5 truncate`}>{p.name}</h3>
+          {p.goal && <p className="text-[13px] text-text-2 mt-1.5 line-clamp-2">{p.goal}</p>}
+        </div>
+        <Ring value={s.progress} size={84} stroke={8} />
+      </div>
+
+      <div className="mt-6">
+        <div className="flex justify-between text-[12px] mb-2"><span className="font-semibold">Fonctionnalités</span><span className="text-text-3">{f.validated}/{f.total} validées</span></div>
+        <div className="flex h-2 rounded-full overflow-hidden gap-[2px] bg-sunken">
+          {parts.map((x) => <span key={x.label} style={{ flex: x.n, background: x.color }} title={`${x.n} ${x.label}`} />)}
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-3 gap-4 mt-6">
+        <Stat label="Phase" value={s.current_phase?.name ?? '—'} />
+        <Stat label="Problèmes" value={s.issues.open} alert={s.issues.critical > 0} />
+        <Stat label="Publication" value={blockers ? `${blockers} bloquant${blockers > 1 ? 's' : ''}` : label(RELEASE_STAGE, p.release_stage)} />
+      </dl>
+
+      <div className="mt-auto pt-5">
+        {s.next_step
+          ? <p className="text-[13px] rounded-lg bg-sunken px-3.5 py-2.5 truncate"><span className="text-text-3">Ensuite · </span><span className="font-medium">{s.next_step.title}</span></p>
+          : <p className="text-[12px] text-text-3">Aucune étape planifiée</p>}
+      </div>
     </Link>
+  );
+}
+
+function Stat({ label, value, alert }: { label: string; value: React.ReactNode; alert?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] uppercase tracking-[0.1em] text-text-3">{label}</dt>
+      <dd className={`text-[13.5px] font-semibold mt-1 truncate ${alert ? 'text-brand' : ''}`}>{value}</dd>
+    </div>
   );
 }
