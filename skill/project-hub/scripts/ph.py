@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-CLIENT_VERSION = "1.1.0"
+CLIENT_VERSION = "1.1.1"
 NEEDS = {"memory", "compact-context"}
 REQUIRES_API = 2
 DEFAULT_URL = "http://127.0.0.1:4317"

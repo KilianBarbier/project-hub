@@ -8,7 +8,7 @@ Retenir ce qui servira à une **autre** session et qui ne se voit pas en lisant 
 | `knowledge` | comportement, piège, procédure, solution vérifiée | « jose refuse les clés < 2048 bits » |
 | `project` | architecture, technos, contraintes, environnement | « SQLite via node:sqlite, Node ≥ 22.5 » |
 
-Champs : `title` (une phrase autonome), `topic` (module ou sujet court et stable : `auth`, `export` — réutiliser ceux de `context.memory.topics`), `body`, `files`, `feature_id`, `confidence` (`low|medium|high`), `evidence`.
+Champs : `files` (texte « a.ts, b.ts » ou liste), `title` (une phrase autonome), `topic` (module ou sujet court et stable : `auth`, `export` — réutiliser ceux de `context.memory.topics`), `body`, `feature_id`, `confidence` (`low|medium|high`), `evidence`.
 
 `source`, sans tricher :
 - `user` : dit par l'utilisateur dans la session ;

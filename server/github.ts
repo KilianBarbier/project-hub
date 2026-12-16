@@ -347,6 +347,7 @@ export function githubSignals(pid: number) {
     if (l.github_state === null && l.repo) out.push({ level: 'info', text: `${what} : ${KIND_LABEL[l.kind]} ${l.ref} introuvable dans la dernière synchronisation de ${l.repo}` });
   }
   const locs = new Map(listLocations(pid).map((l) => [l.id, l]));
+  const tracked = Date.parse(String(get('SELECT created_at FROM projects WHERE id=?', pid)?.created_at ?? '').replace(' ', 'T') + 'Z') || 0;
   for (const r of listRepos(pid)) {
     if (r.sync_error) out.push({ level: 'watch', text: `${r.full_name} : ${r.sync_error}` });
     else if (r.missing.length) out.push({ level: 'info', text: `${r.full_name} : permissions en lecture manquantes (${r.missing.join(', ')}) — ces informations ne sont pas synchronisées` });
@@ -363,7 +364,9 @@ export function githubSignals(pid: number) {
       if (remoteHead && l.git.head && !remoteHead.startsWith(l.git.head) && l.git.branch === r.default_branch) out.push({ level: 'info', text: `${name} : la branche locale ${l.git.branch} (${l.git.head.slice(0, 7)}) diffère de GitHub (${remoteHead.slice(0, 7)}) — en avance, en retard ou divergente` });
     }
     const linked = new Set(links.filter((x) => x.kind === 'commit').map((x) => x.ref));
-    const recent = (d.commits ?? []).filter((c: any) => Date.now() - Date.parse(c.date) < 14 * 864e5 && !linked.has(c.sha));
+    // Les commits antérieurs au suivi du projet (import) ne pouvaient pas être reliés à une tâche : on les ignore.
+    const since = Math.max(Date.now() - 14 * 864e5, tracked);
+    const recent = (d.commits ?? []).filter((c: any) => Date.parse(c.date) >= since && !linked.has(c.sha));
     if (recent.length >= 5) out.push({ level: 'info', text: `${r.full_name} : ${recent.length} commits des 14 derniers jours ne sont reliés à aucune tâche` });
   }
   return out;

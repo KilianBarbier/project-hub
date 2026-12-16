@@ -46,14 +46,14 @@ test('état initial : non installé, compatible, chemin Claude détecté', async
   const s = (await call('GET', '/skill')).body;
   assert.equal(s.installed, false);
   assert.equal(s.target, SKILL);
-  assert.equal(s.available_version, '1.1.0');
+  assert.equal(s.available_version, '1.1.1');
   assert.equal(s.compatibility.ok, true, JSON.stringify(s.compatibility));
 });
 
 test('installation : fichiers copiés, manifeste, aucun secret dans le skill', async () => {
   const r = await call('POST', '/skill/install', {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.installed_version, '1.1.0');
+  assert.equal(r.body.installed_version, '1.1.1');
   for (const f of ['SKILL.md', 'scripts/ph.py', 'references/evidence-rules.md']) assert.ok(existsSync(path.join(SKILL, f)), f);
   const token = readFileSync(path.join(dataDir, 'token.txt'), 'utf8').trim();
   const all = spawnSync(process.platform === 'win32' ? 'findstr' : 'grep', process.platform === 'win32' ? ['/s', '/m', token, path.join(SKILL, '*')] : ['-rl', token, SKILL], { encoding: 'utf8' });

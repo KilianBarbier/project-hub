@@ -15,6 +15,8 @@ export const SOURCES = ['user', 'code', 'inference', 'test'] as const;
 const STALE_DAYS = 180;
 
 const txt = (max: number) => z.string().trim().max(max);
+// Fichiers : texte « a.ts, b.ts » ou liste ["a.ts","b.ts"] (stockés en texte).
+const filesF = z.preprocess((v) => (Array.isArray(v) ? v.map(String).join(', ') : v), txt(1000));
 const MemFields = z.object({
   kind: z.enum(KINDS),
   topic: txt(80).default('').transform((s) => s.toLowerCase()),
@@ -25,7 +27,7 @@ const MemFields = z.object({
   source: z.enum(SOURCES),
   confidence: z.enum(['low', 'medium', 'high']).default('medium'),
   evidence: txt(2000).default(''),
-  files: txt(1000).default(''),
+  files: filesF.default(''),
   feature_id: z.number().int().positive().nullable().optional(),
 });
 const MemCreate = MemFields.extend({
@@ -35,7 +37,7 @@ const MemCreate = MemFields.extend({
 // Mise à jour : mêmes champs, sans valeurs par défaut (un champ absent n'est jamais effacé).
 const MemUpdate = z.object({
   kind: z.enum(KINDS), topic: txt(80).transform((s) => s.toLowerCase()), title: txt(200).min(3, 'Titre trop court'), body: txt(4000), rationale: txt(3000),
-  alternatives: txt(2000), source: z.enum(SOURCES), confidence: z.enum(['low', 'medium', 'high']), evidence: txt(2000), files: txt(1000),
+  alternatives: txt(2000), source: z.enum(SOURCES), confidence: z.enum(['low', 'medium', 'high']), evidence: txt(2000), files: filesF,
   feature_id: z.number().int().positive().nullable(),
 }).partial().extend({
   status: z.enum(['active', 'invalid']).optional(),
@@ -121,9 +123,11 @@ export const topics = (pid: number) => all(`SELECT topic, COUNT(*) n FROM memory
   .map((r) => `${r.topic} (${r.n})`);
 
 /** Qualité de la mémoire : ce qui demande une décision humaine. Aucune action automatique. */
+const norm = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{3,}/g) ?? []);
+const overlap = (x: string, y: string) => { const a = norm(x), b = norm(y); let i = 0; for (const w of a) if (b.has(w)) i++; return i ? i / (a.size + b.size - i) : 0; };
+
 export function quality(pid: number) {
   const act = all(`SELECT * FROM memory WHERE project_id=? AND status IN ('active','disputed') ORDER BY id`, pid);
-  const norm = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').match(/[a-z0-9]{3,}/g) ?? []);
   const dup: number[][] = [];
   for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
     if (act[i].kind !== act[j].kind) continue;
@@ -181,7 +185,9 @@ export function createMemory(pid: number, input: unknown, actor = 'user', sessio
   if (d.feature_id && !get('SELECT 1 FROM features WHERE id=? AND project_id=?', d.feature_id, pid)) throw new HttpError(400, `Fonctionnalité ${d.feature_id} inconnue pour ce projet`);
   return tx(() => {
     const olds = d.supersedes.map((x) => { const m = one(x); same(m, pid); forbidValidated(m, actor, 'la remplacer'); return m; });
-    const similar = search(pid, d.title, { kind: d.kind, limit: 3 }).map((m) => ({ id: m.id, title: m.title }));
+    // Proche = même catégorie et titres qui partagent une bonne part de leurs mots (pas un simple mot commun).
+    const similar = search(pid, d.title, { kind: d.kind, limit: 5 })
+      .filter((m) => overlap(d.title + ' ' + d.topic, m.title + ' ' + m.topic) >= 0.35).slice(0, 3).map((m) => ({ id: m.id, title: m.title }));
     const mid = Number(run(`INSERT INTO memory (project_id, kind, topic, title, body, rationale, alternatives, source, confidence, evidence, files, feature_id, session_id, created_by, verified_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, CASE WHEN ?='test' THEN datetime('now') END)`,
       pid, d.kind, d.topic, d.title, d.body, d.rationale, d.alternatives, d.source, d.confidence, d.evidence, d.files, d.feature_id ?? null, sessionId ?? null, actor, d.source).lastInsertRowid);

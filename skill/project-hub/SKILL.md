@@ -4,7 +4,7 @@ description: Mémoire et suivi des projets logiciels de l'utilisateur dans Proje
 license: Propriétaire (usage personnel)
 compatibility: Project Hub lancé sur cette machine, Python 3.8+. Aucune dépendance externe. Le travail continue si Project Hub est arrêté.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   requires-api: "2"
 ---
 

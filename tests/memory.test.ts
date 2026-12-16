@@ -75,6 +75,12 @@ test('doublon probable signalé à la création, sans blocage', async () => {
   const m = await call('POST', `/projects/${pid}/memory`, { kind: 'knowledge', topic: 'auth', title: 'La bibliothèque jose refuse les clés RSA de moins de 2048 bits !', source: 'user' });
   assert.ok(m.body.similar?.some((s: any) => s.id === know), 'similaire signalé');
   await call('DELETE', `/memory/${m.body.id}`);
+  // Retour SparkZ : un sujet sans rapport ne doit pas être signalé comme proche ; files accepte une liste.
+  const t = await sync([mem({ kind: 'knowledge', topic: 'tests', title: 'Lancer les tests sous Windows avec py -m pytest', source: 'code', files: ['tests/run.py', 'pytest.ini'] })]);
+  assert.equal(t.status, 200, JSON.stringify(t.body));
+  const g = await sync([mem({ kind: 'knowledge', topic: 'gpu', title: 'Bilan de la recherche GPU RunPod : gain sous le seuil sur les tests non vus', source: 'test', evidence: 'passe 2 : -0,58 %' })]);
+  assert.ok(!g.body.results[0].similar, 'pas de faux rapprochement : ' + JSON.stringify(g.body.results[0].similar));
+  assert.equal((await ai('GET', `/memory/${t.body.results[0].id}`)).body.files, 'tests/run.py, pytest.ini');
 });
 
 test('contradiction : conservée, signalée dans le contexte, résolue seulement par l’utilisateur', async () => {
