@@ -27,12 +27,14 @@
   --bad: #c00000;
   --bad-soft: #fbe3e3;
   --focus: #ff0000;
+  --tile: #ffffff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #000000;
     --surface: #0d0d0d;
+    --tile: #161616;
     --sunken: #000000;
     --hover: #1a1a1a;
     --line: #262626;

@@ -12,7 +12,7 @@ import { KabeLogo } from '../components/KabeLogo';
 
 const HEALTH_COLOR: Record<string, string> = { good: 'var(--ok)', watch: 'var(--warn)', attention: 'var(--brand)', idle: 'var(--text-3)' };
 const display = 'font-[family-name:var(--font-display)]';
-const tile = 'rounded-2xl border border-line bg-surface';
+const tile = 'rounded-2xl border border-line bg-[var(--tile)]';
 
 export function NewUI() {
   const { data, error, reload } = useQuery<any>('/dashboard');
@@ -193,7 +193,7 @@ function ProjectCard({ p }: { p: any }) {
 
       <div className="mt-auto pt-5">
         {s.next_step
-          ? <p className="text-[13px] rounded-lg bg-hover px-3.5 py-2.5 truncate"><span className="text-text-3">Ensuite · </span><span className="font-medium">{s.next_step.title}</span></p>
+          ? <p className="text-[13px] rounded-lg bg-line/60 px-3.5 py-2.5 truncate"><span className="text-text-3">Ensuite · </span><span className="font-medium">{s.next_step.title}</span></p>
           : <p className="text-[12px] text-text-3">Aucune étape planifiée</p>}
       </div>
     </Link>
