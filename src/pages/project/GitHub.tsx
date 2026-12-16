@@ -51,12 +51,13 @@ export function GitHub({ pid }: { pid: number }) {
         </p>
         <div className="flex gap-2">
           {repos.length > 0 && <button className="btn" disabled={busy || !account.connected} onClick={() => act(() => api.post(`/projects/${pid}/github/sync`), 'Dépôts synchronisés')}>{busy ? 'Synchronisation…' : 'Synchroniser'}</button>}
-          <button className="btn btn-primary" disabled={!account.connected} onClick={() => setAdding(true)}>Associer un dépôt</button>
+          <button className="btn btn-primary" disabled={!account.connected || account.status !== 'ok'} onClick={() => setAdding(true)}>Associer des dépôts</button>
         </div>
       </div>
 
       {!account.connected && <Notice tone="warn">Le compte GitHub est déconnecté : les données affichées datent de la dernière synchronisation. <Link to="/settings" className="underline">Reconnecter</Link></Notice>}
-      {account.connected && account.status === 'invalid' && <Notice tone="bad">GitHub refuse le jeton (expiré ou révoqué). <Link to="/settings" className="underline">Reconnecter le compte</Link></Notice>}
+      {account.connected && account.status !== 'ok' && <Notice tone="bad">{account.status === 'expired' ? 'Le jeton GitHub a expiré' : 'GitHub refuse le jeton'} : synchronisation suspendue, données conservées. <Link to="/settings" className="underline">Renouveler le jeton</Link></Notice>}
+      {account.connected && account.status === 'ok' && account.expires_soon && <Notice tone="warn">Le jeton GitHub expire bientôt. <Link to="/settings" className="underline">Le renouveler</Link></Notice>}
 
       {signals.length > 0 && (
         <section>
@@ -144,9 +145,14 @@ function Repo({ r, pid, busy, onLink, onLocations, onSync, onRemove }: { r: any;
             <span className="num text-[12px] text-text-3">branche principale : {r.default_branch}</span>
           </div>
           <div className="text-[12px] text-text-3 mt-1 flex flex-wrap gap-x-3 items-center">
-            {r.sync_error ? <span className="text-bad">Échec de synchronisation : {r.sync_error}</span> : <span>Synchronisé {sqlAgo(r.synced_at)}</span>}
+            {r.access === 'not_found' || r.access === 'forbidden' ? <Status tone="bad">{r.access === 'not_found' ? 'Inaccessible' : 'Accès refusé'}</Status>
+              : r.access === 'token' ? <Status tone="bad">Jeton à renouveler</Status>
+              : r.access === 'partial' ? <Status tone="warn">Permissions incomplètes</Status> : null}
+            {r.sync_error ? <span className="text-bad">{r.sync_error}</span> : <span>Synchronisé {sqlAgo(r.synced_at)}</span>}
+            {!r.sync_error && r.missing?.length > 0 && <span className="text-warn">Lecture manquante : {r.missing.join(', ')}</span>}
             {lastRun && <span className="inline-flex items-center gap-1.5">CI : <Status tone={runTone}>{lastRun.name} · {lastRun.conclusion ?? lastRun.status}</Status></span>}
             {d?.actions === 'unavailable' && <span>GitHub Actions non accessible</span>}
+            {r.sync_error && r.synced_at && <span>Données du {sqlAgo(r.synced_at)}</span>}
             <span>Emplacements : {linked.length ? linked.map((l) => l.name || l.path.split(/[\\/]/).pop()).join(', ') : 'aucun'}</span>
           </div>
         </div>
@@ -245,60 +251,62 @@ const Row = ({ children }: { children: React.ReactNode }) => <li className="grou
 const None = ({ children }: { children: React.ReactNode }) => <li className="px-4 py-1.5 text-[12.5px] text-text-3">{children}</li>;
 
 function AddRepo({ pid, onClose }: { pid: number; onClose: () => void }) {
-  const { data: repos, error } = useQuery<any[]>('/github/repos');
+  const { data: repos, error } = useQuery<any[]>(`/github/repos?project=${pid}`);
   const { data: locs } = useQuery<any[]>(`/projects/${pid}/locations`);
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState<string>('');
-  const [locIds, setLocIds] = useState<number[]>([]);
+  const [sel, setSel] = useState<string[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const toast = useToast();
-  const shown = (repos ?? []).filter((r) => r.full_name.toLowerCase().includes(q.toLowerCase())).slice(0, 50);
-  const pick = (name: string) => {
-    setSel(name);
-    // Suggestion : emplacements dont le dépôt Git local pointe vers ce dépôt (jamais coché sans votre accord).
-    setLocIds((locs ?? []).filter((l) => l.git?.remote && l.git.remote.toLowerCase().replace(/\.git$/, '').endsWith('/' + name.toLowerCase())).map((l) => l.id));
-  };
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (repos ?? []).filter((r) => (showArchived || !r.archived) && words.every((w) => `${r.full_name} ${r.description}`.toLowerCase().includes(w)));
+  const toggle = (n: string) => setSel(sel.includes(n) ? sel.filter((x) => x !== n) : [...sel, n]);
+  // Emplacements dont le Git local pointe vers le dépôt : proposés, jamais imposés (modifiables ensuite).
+  const locsFor = (name: string) => (locs ?? []).filter((l) => l.git?.remote && l.git.remote.toLowerCase().replace(/\.git$/, '').endsWith('/' + name.toLowerCase())).map((l) => l.id);
   async function save() {
     setBusy(true); setErr(null);
-    try { await api.post(`/projects/${pid}/github/repos`, { full_name: sel, location_ids: locIds }); toast('Dépôt associé et synchronisé'); invalidate(); onClose(); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); } finally { setBusy(false); }
+    const failed: string[] = [];
+    for (const n of sel) {
+      try { await api.post(`/projects/${pid}/github/repos`, { full_name: n, location_ids: locsFor(n) }); }
+      catch (e) { failed.push(`${n} : ${e instanceof ApiError ? e.message : String(e)}`); }
+    }
+    invalidate(); setBusy(false);
+    if (failed.length) { setErr(failed.join('\n')); setSel(sel.filter((n) => failed.some((f) => f.startsWith(n + ' :')))); }
+    else { toast(sel.length > 1 ? `${sel.length} dépôts associés` : 'Dépôt associé'); onClose(); }
   }
   return (
-    <Modal open onClose={onClose} title="Associer un dépôt GitHub" width={620}
-      footer={<><button className="btn" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={!sel || busy} onClick={save}>{busy ? 'Synchronisation…' : 'Associer'}</button></>}>
-      {error ? <p className="text-[13px] text-bad">{error.message}</p> : !repos ? <Skeleton rows={4} /> : (
+    <Modal open onClose={onClose} title="Associer des dépôts GitHub" width={680}
+      footer={<><span className="mr-auto text-[12.5px] text-text-3">{sel.length ? `${sel.length} sélectionné(s)` : 'Cochez un ou plusieurs dépôts'}</span>
+        <button className="btn" onClick={onClose}>Annuler</button>
+        <button className="btn btn-primary" disabled={!sel.length || busy} onClick={save}>{busy ? 'Association…' : 'Associer'}</button></>}>
+      {error ? <p className="text-[13px] text-bad">{error.message}</p> : !repos ? <Skeleton rows={5} /> : (
         <>
-          <input className="input mb-2" placeholder="Filtrer les dépôts accessibles…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-          <div className="border border-line-strong rounded-md max-h-[240px] overflow-y-auto divide-y divide-line mb-3">
+          <div className="flex gap-2 mb-2 items-center">
+            <input className="input flex-1" placeholder="Rechercher par propriétaire, nom ou description…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+            <label className="flex items-center gap-1.5 text-[12.5px] text-text-2 shrink-0"><input type="checkbox" className="accent-[var(--accent)]" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Archivés</label>
+          </div>
+          <p className="text-[12px] text-text-3 mb-2">{repos.length} dépôt(s) accessible(s) avec le jeton. Seuls ceux que vous cochez sont associés à ce projet.</p>
+          <div className="border border-line-strong rounded-md max-h-[340px] overflow-y-auto divide-y divide-line">
             {shown.map((r) => (
-              <label key={r.full_name} className={`flex items-center gap-2 px-3 py-2 text-[13px] cursor-pointer hover:bg-hover ${sel === r.full_name ? 'bg-accent-soft' : ''}`}>
-                <input type="radio" name="repo" className="accent-[var(--accent)]" checked={sel === r.full_name} onChange={() => pick(r.full_name)} />
-                <span className="flex-1 min-w-0 truncate">{r.full_name}</span>
+              <label key={r.full_name} className={`flex items-center gap-2.5 px-3 py-2 text-[13px] ${r.associated ? 'opacity-60' : 'cursor-pointer hover:bg-hover'} ${sel.includes(r.full_name) ? 'bg-accent-soft' : ''}`}>
+                <input type="checkbox" className="accent-[var(--accent)]" disabled={r.associated} checked={r.associated || sel.includes(r.full_name)} onChange={() => toggle(r.full_name)} />
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate"><span className="text-text-2">{r.owner} / </span><span className="font-medium">{r.name}</span></span>
+                  {r.description && <span className="block text-[12px] text-text-3 truncate">{r.description}</span>}
+                </span>
+                {r.default_branch && <span className="num text-[11.5px] text-text-3 shrink-0">{r.default_branch}</span>}
                 {r.private && <Pill>privé</Pill>}{r.archived && <Pill tone="muted">archivé</Pill>}
-                <span className="text-[12px] text-text-3">{iso(r.updated_at)}</span>
+                {r.associated ? <Pill tone="accent">déjà associé</Pill> : locsFor(r.full_name).length > 0 && <Pill tone="ok">dossier local reconnu</Pill>}
+                <span className="text-[12px] text-text-3 shrink-0 w-[90px] text-right">{iso(r.updated_at)}</span>
               </label>
             ))}
-            {!shown.length && <p className="px-3 py-4 text-[13px] text-text-3">Aucun dépôt accessible. Avec un jeton « fine-grained », seuls les dépôts choisis sur GitHub apparaissent.</p>}
+            {!shown.length && <p className="px-3 py-4 text-[13px] text-text-3">{repos.length ? 'Aucun dépôt ne correspond à la recherche.' : 'Aucun dépôt accessible : vérifiez que le jeton couvre « All repositories ».'}</p>}
           </div>
-          {!!locs?.length && (
-            <div>
-              <span className="label">Emplacements locaux correspondants (facultatif)</span>
-              <div className="border border-line-strong rounded-md divide-y divide-line">
-                {locs.map((l) => (
-                  <label key={l.id} className="flex items-center gap-2 px-3 py-1.5 text-[13px] cursor-pointer hover:bg-hover">
-                    <input type="checkbox" className="accent-[var(--accent)]" checked={locIds.includes(l.id)} onChange={(e) => setLocIds(e.target.checked ? [...locIds, l.id] : locIds.filter((x) => x !== l.id))} />
-                    <span className="flex-1 min-w-0 truncate">{l.name || l.path}</span>
-                    {l.git?.remote && <span className="num text-[11.5px] text-text-3 truncate max-w-[220px]">{l.git.remote}</span>}
-                  </label>
-                ))}
-              </div>
-              <span className="block mt-1 text-[12px] text-text-3">Pré-cochés : emplacements dont le Git local pointe vers ce dépôt. Un dépôt peut correspondre à plusieurs dossiers, ou à aucun.</span>
-            </div>
-          )}
+          <p className="text-[12px] text-text-3 mt-2">Les dossiers locaux dont le Git pointe vers un dépôt sont reliés automatiquement ; modifiable ensuite via « Emplacements ».</p>
         </>
       )}
-      {err && <div className="text-[13px] text-bad mt-2">{err}</div>}
+      {err && <div className="text-[13px] text-bad mt-2 whitespace-pre-wrap">{err}</div>}
     </Modal>
   );
 }

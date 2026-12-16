@@ -229,6 +229,12 @@ CREATE INDEX IF NOT EXISTS idx_activity_project ON activity(project_id, created_
 
 function migrate(d: DatabaseSync) {
   d.exec(SCHEMA);
+  // Colonnes ajoutées après coup (bases existantes) : ALTER idempotent.
+  const cols = (t: string) => new Set((d.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name));
+  const add = (t: string, c: string, def: string) => { if (!cols(t).has(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
+  add('github_account', 'token_expires_at', 'TEXT');
+  add('gh_repos', 'access', "TEXT NOT NULL DEFAULT 'unknown'");
+  add('gh_repos', 'missing', "TEXT NOT NULL DEFAULT '[]'");
   // Migration non destructive : l'ancien chemin unique devient un emplacement au rôle non identifié.
   d.exec(`INSERT INTO locations (project_id, path, name, added_at)
     SELECT p.id, p.path, '', p.created_at FROM projects p

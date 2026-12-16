@@ -16,9 +16,11 @@ const AUTO_MIN = Number(process.env.PH_GITHUB_SYNC_MINUTES ?? 15);
 
 /* ── Compte et jeton ── */
 let tokenCache: string | null = null;
+let lastExpiry: string | null | undefined; // en-tête github-authentication-token-expiration de la dernière réponse
 const rate = { remaining: null as number | null, reset: null as number | null };
 
-function account() { return get('SELECT id, login, name, auth_kind, token_hint, scopes, status, connected_at, checked_at, token_enc FROM github_account WHERE id=1'); }
+function account() { return get('SELECT id, login, name, auth_kind, token_hint, scopes, status, connected_at, checked_at, token_expires_at, token_enc FROM github_account WHERE id=1'); }
+const parseExpiry = (h: string) => { const t = Date.parse(h.replace(' UTC', 'Z').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2').replace(' ', 'T')); return Number.isNaN(t) ? null : new Date(t).toISOString(); };
 function token(): string {
   if (tokenCache) return tokenCache;
   const a = account();
@@ -31,7 +33,10 @@ export function accountOut() {
   if (!a) return { connected: false, rate };
   const { token_enc, ...pub } = a;
   const scopes = a.scopes ? a.scopes.split(',').map((x: string) => x.trim()).filter(Boolean) : null;
-  return { connected: true, ...pub, scopes, write_capable: !!scopes?.some((s: string) => ['repo', 'public_repo', 'write:org', 'workflow'].includes(s)), rate };
+  const daysLeft = a.token_expires_at ? Math.floor((Date.parse(a.token_expires_at) - Date.now()) / 864e5) : null;
+  const status = daysLeft !== null && daysLeft < 0 ? 'expired' : a.status;
+  return { connected: true, ...pub, status, days_left: daysLeft, expires_soon: daysLeft !== null && daysLeft >= 0 && daysLeft <= 7,
+    scopes, write_capable: !!scopes?.some((s: string) => ['repo', 'public_repo', 'write:org', 'workflow'].includes(s)), rate };
 }
 
 class GhError extends HttpError {}
@@ -53,11 +58,16 @@ async function gh(pathAndQuery: string, { tok, cache = true }: { tok?: string; c
   catch { throw new GhError(502, 'GitHub injoignable (connexion Internet ?)'); }
   const rem = r.headers.get('x-ratelimit-remaining'); if (rem !== null) rate.remaining = Number(rem);
   const rst = r.headers.get('x-ratelimit-reset'); if (rst !== null) rate.reset = Number(rst);
+  const exp = r.headers.get('github-authentication-token-expiration');
+  if (r.status !== 401) lastExpiry = exp ? parseExpiry(exp) : null;
+  if (!tok && exp && (r.ok || r.status === 304)) run('UPDATE github_account SET token_expires_at=? WHERE id=1 AND (token_expires_at IS NULL OR token_expires_at<>?)', parseExpiry(exp), parseExpiry(exp));
   const wrapBody = (body: any) => ({ __scopes: r.headers.get('x-oauth-scopes'), ...(Array.isArray(body) ? { __list: body } : body) });
   if (r.status === 304 && cached) return wrapBody(JSON.parse(cached.body));
   if (r.status === 401) {
-    if (!tok) { run("UPDATE github_account SET status='invalid', checked_at=datetime('now') WHERE id=1"); tokenCache = null; }
-    throw new GhError(401, 'Jeton GitHub refusé (expiré ou révoqué). Reconnectez le compte.');
+    const a = tok ? null : account();
+    const expired = !!a?.token_expires_at && Date.parse(a.token_expires_at) < Date.now();
+    if (a) { run("UPDATE github_account SET status=?, checked_at=datetime('now') WHERE id=1", expired ? 'expired' : 'invalid'); tokenCache = null; }
+    throw new GhError(401, expired ? 'Le jeton GitHub a expiré. Renouvelez-le dans Données et intégration → GitHub.' : 'Jeton GitHub refusé (expiré ou révoqué). Renouvelez-le dans Données et intégration → GitHub.');
   }
   if (r.status === 403 && rate.remaining === 0) throw new GhError(429, 'Limite d\'appels GitHub atteinte. Réessayez plus tard.');
   if (r.status === 403 || r.status === 404) throw new GhError(r.status, r.status === 404 ? 'Introuvable ou non autorisé par le jeton' : 'Accès refusé par GitHub (permissions du jeton)');
@@ -72,16 +82,22 @@ const list = (x: any): any[] => x.__list ?? (Array.isArray(x) ? x : []);
 export async function connect(input: unknown) {
   const { token: tok } = parse(z.object({ token: z.string().trim().min(20, 'Jeton trop court').max(255).regex(/^[\w-]+$/, 'Format de jeton invalide') }), input);
   const me = await gh('/user', { tok, cache: false });
+  const expires = lastExpiry ?? null;
+  const prev = account();
   const enc = encrypt(tok);
   tx(() => {
     run('DELETE FROM github_account');
-    run('INSERT INTO github_account (id, login, name, token_enc, token_hint, scopes, checked_at) VALUES (1,?,?,?,?,?,datetime(\'now\'))',
-      me.login, me.name ?? '', enc, tok.slice(0, tok.startsWith('github_pat_') ? 11 : 4) + '…' + tok.slice(-4), me.__scopes ?? null);
+    run('INSERT INTO github_account (id, login, name, token_enc, token_hint, scopes, token_expires_at, checked_at) VALUES (1,?,?,?,?,?,?,datetime(\'now\'))',
+      me.login, me.name ?? '', enc, tok.slice(0, tok.startsWith('github_pat_') ? 11 : 4) + '…' + tok.slice(-4), me.__scopes ?? null, expires);
     run('DELETE FROM gh_cache');
-    log({ entity: 'github', action: 'connect', summary: `Compte GitHub connecté : ${me.login}` });
+    log({ entity: 'github', action: prev ? 'renew' : 'connect', summary: prev
+      ? `Jeton GitHub renouvelé : ${me.login}${prev.login !== me.login ? ` (compte précédent : ${prev.login})` : ''}${expires ? `, expire le ${expires.slice(0, 10)}` : ', sans expiration'}`
+      : `Compte GitHub connecté : ${me.login}${expires ? `, jeton valable jusqu'au ${expires.slice(0, 10)}` : ''}` });
   });
   tokenCache = tok;
-  return accountOut();
+  // Après un renouvellement, revérifier l'accès à chaque dépôt associé (en arrière-plan).
+  if (prev) void (async () => { for (const r of all('SELECT id FROM gh_repos WHERE removed_at IS NULL')) { try { await syncRepo(r.id); } catch { break; } } })();
+  return { ...accountOut(), renewed: !!prev, previous_login: prev && prev.login !== me.login ? prev.login : null };
 }
 
 export function disconnect() {
@@ -95,13 +111,18 @@ export function disconnect() {
   return accountOut();
 }
 
-/** Dépôts auxquels le jeton donne accès (un jeton « fine-grained » ne voit que les dépôts choisis sur GitHub). */
-export async function accessibleRepos() {
+/** Dépôts accessibles avec le jeton (tous, si le jeton couvre « All repositories »). `pid` : marque ceux déjà associés à ce projet. */
+export async function accessibleRepos(pid?: number) {
   const out: any[] = [];
-  for (let page = 1; page <= 5; page++) {
-    const l = list(await gh(`/user/repos?per_page=100&sort=updated&page=${page}`));
-    out.push(...l.map((r) => ({ full_name: r.full_name, private: r.private, description: r.description ?? '', updated_at: r.pushed_at ?? r.updated_at, html_url: r.html_url, archived: r.archived })));
+  for (let page = 1; page <= 10; page++) {
+    const l = list(await gh(`/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member&page=${page}`));
+    out.push(...l.map((r) => ({ full_name: r.full_name, owner: r.owner?.login ?? r.full_name.split('/')[0], name: r.name ?? r.full_name.split('/')[1],
+      private: r.private, description: r.description ?? '', default_branch: r.default_branch ?? null, updated_at: r.pushed_at ?? r.updated_at, html_url: r.html_url, archived: !!r.archived })));
     if (l.length < 100) break;
+  }
+  if (pid) {
+    const assoc = new Set(all('SELECT lower(full_name) n FROM gh_repos WHERE project_id=? AND removed_at IS NULL', pid).map((r) => r.n));
+    for (const r of out) r.associated = assoc.has(r.full_name.toLowerCase());
   }
   return out;
 }
@@ -113,7 +134,7 @@ const RepoUpdate = z.object({ location_ids: z.array(z.number().int().positive())
 export function repoOut(r: any, full = false) {
   const data = r.data ? JSON.parse(r.data) : null;
   return { id: r.id, project_id: r.project_id, full_name: r.full_name, html_url: r.html_url, default_branch: r.default_branch, private: !!r.private, description: r.description,
-    location_ids: JSON.parse(r.location_ids), synced_at: r.synced_at, sync_error: r.sync_error, added_at: r.added_at, removed_at: r.removed_at, ...(full ? { data } : {}) };
+    location_ids: JSON.parse(r.location_ids), synced_at: r.synced_at, sync_error: r.sync_error, access: r.access ?? 'unknown', missing: JSON.parse(r.missing ?? '[]'), added_at: r.added_at, removed_at: r.removed_at, ...(full ? { data } : {}) };
 }
 export function oneRepo(rid: number) { const r = get('SELECT * FROM gh_repos WHERE id=?', rid); if (!r) throw notFound('Dépôt'); return r; }
 export const listRepos = (pid: number, includeRemoved = false, full = true) =>
@@ -171,14 +192,15 @@ export async function syncRepo(rid: number) {
   try {
     const info = await gh(`/repos/${n}`);
     const def = info.default_branch;
-    const [branchesRaw, commitsRaw, tagsRaw, releasesRaw, pullsRaw, issuesRaw] = await Promise.all([
-      gh(`/repos/${n}/branches?per_page=100`), gh(`/repos/${n}/commits?sha=${encodeURIComponent(def)}&per_page=30`), gh(`/repos/${n}/tags?per_page=30`),
-      gh(`/repos/${n}/releases?per_page=10`), gh(`/repos/${n}/pulls?state=all&sort=updated&direction=desc&per_page=30`),
-      gh(`/repos/${n}/issues?state=all&sort=updated&direction=desc&per_page=40`),
+    // Contents (branches, commits) est indispensable ; le reste dépend des permissions du jeton : on garde ce qui est lisible.
+    const missing = new Set<string>();
+    const opt = async (p: string, perm: string) => { try { return await gh(p); } catch (e: any) { if (e.status === 403 || e.status === 404) { missing.add(perm); return null; } throw e; } };
+    const [branchesRaw, commitsRaw, tagsRaw, releasesRaw, pullsRaw, issuesRaw, runsRaw] = await Promise.all([
+      gh(`/repos/${n}/branches?per_page=100`), gh(`/repos/${n}/commits?sha=${encodeURIComponent(def)}&per_page=30`), opt(`/repos/${n}/tags?per_page=30`, 'Contents'),
+      opt(`/repos/${n}/releases?per_page=10`, 'Contents'), opt(`/repos/${n}/pulls?state=all&sort=updated&direction=desc&per_page=30`, 'Pull requests'),
+      opt(`/repos/${n}/issues?state=all&sort=updated&direction=desc&per_page=40`, 'Issues'), opt(`/repos/${n}/actions/runs?per_page=10`, 'Actions'),
     ]);
-    let runs: any[] | null = null;
-    try { runs = (await gh(`/repos/${n}/actions/runs?per_page=10`)).workflow_runs ?? []; }
-    catch (e: any) { if (e.status === 401) throw e; runs = null; }
+    const runs: any[] | null = runsRaw ? runsRaw.workflow_runs ?? [] : null;
     const branchList = list(branchesRaw);
     // Date du dernier commit des branches (15 max, requêtes conditionnelles : gratuites si rien n'a changé).
     const dated = await Promise.all(branchList.slice(0, 15).map(async (b) => {
@@ -190,18 +212,21 @@ export async function syncRepo(rid: number) {
         .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')),
       branches_total: branchList.length,
       commits: list(commitsRaw).map((c) => ({ sha: c.sha, message: line1(c.commit.message), author: c.commit.author?.name ?? c.author?.login ?? '', login: c.author?.login ?? null, date: c.commit.author?.date ?? c.commit.committer?.date, url: c.html_url })),
-      tags: list(tagsRaw).map((t) => ({ name: t.name, sha: t.commit.sha })),
-      releases: list(releasesRaw).map((x) => ({ tag: x.tag_name, name: x.name ?? x.tag_name, draft: x.draft, prerelease: x.prerelease, published_at: x.published_at, url: x.html_url })),
-      pulls: list(pullsRaw).map((p) => ({ number: p.number, title: p.title, state: p.state, merged: !!p.merged_at, merged_at: p.merged_at, draft: !!p.draft, head: p.head?.ref, base: p.base?.ref, user: p.user?.login, updated_at: p.updated_at, url: p.html_url })),
-      issues: list(issuesRaw).filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, state: i.state, labels: (i.labels ?? []).map((l: any) => l.name ?? l), user: i.user?.login, updated_at: i.updated_at, closed_at: i.closed_at, url: i.html_url })),
+      tags: list(tagsRaw ?? []).map((t) => ({ name: t.name, sha: t.commit.sha })),
+      releases: list(releasesRaw ?? []).map((x) => ({ tag: x.tag_name, name: x.name ?? x.tag_name, draft: x.draft, prerelease: x.prerelease, published_at: x.published_at, url: x.html_url })),
+      pulls: list(pullsRaw ?? []).map((p) => ({ number: p.number, title: p.title, state: p.state, merged: !!p.merged_at, merged_at: p.merged_at, draft: !!p.draft, head: p.head?.ref, base: p.base?.ref, user: p.user?.login, updated_at: p.updated_at, url: p.html_url })),
+      issues: list(issuesRaw ?? []).filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, state: i.state, labels: (i.labels ?? []).map((l: any) => l.name ?? l), user: i.user?.login, updated_at: i.updated_at, closed_at: i.closed_at, url: i.html_url })),
       actions: runs === null ? 'unavailable' : 'ok',
       runs: (runs ?? []).map((w) => ({ name: w.name, status: w.status, conclusion: w.conclusion, branch: w.head_branch, sha: w.head_sha, created_at: w.created_at, url: w.html_url })),
     };
-    run("UPDATE gh_repos SET full_name=?, html_url=?, default_branch=?, private=?, description=?, data=?, synced_at=datetime('now'), sync_error=NULL WHERE id=?",
-      info.full_name, info.html_url, def, info.private ? 1 : 0, info.description ?? '', JSON.stringify(data), rid);
+    run("UPDATE gh_repos SET full_name=?, html_url=?, default_branch=?, private=?, description=?, data=?, synced_at=datetime('now'), sync_error=NULL, access=?, missing=? WHERE id=?",
+      info.full_name, info.html_url, def, info.private ? 1 : 0, info.description ?? '', JSON.stringify(data), missing.size ? 'partial' : 'ok', JSON.stringify([...missing]), rid);
   } catch (e: any) {
     if (!(e instanceof HttpError)) throw e;
-    run('UPDATE gh_repos SET sync_error=? WHERE id=?', e.message, rid);
+    const access = e.status === 404 ? 'not_found' : e.status === 403 ? 'forbidden' : e.status === 401 ? 'token' : null;
+    const msg = e.status === 404 ? 'Dépôt introuvable : supprimé, renommé, ou plus couvert par le jeton GitHub.'
+      : e.status === 403 ? 'Accès refusé : le jeton n’a pas la permission Contents (lecture) sur ce dépôt.' : e.message;
+    run(`UPDATE gh_repos SET sync_error=? ${access ? ', access=?' : ''} WHERE id=?`, ...(access ? [msg, access, rid] : [msg, rid]));
     if (e.status === 401 || e.status === 409) throw e;
   }
   // L'état local compte autant que GitHub : on rafraîchit aussi les emplacements reliés (Git en lecture seule).
@@ -218,7 +243,7 @@ export async function syncProject(pid: number) {
 /** Synchronisation automatique raisonnable : dépôts non synchronisés depuis AUTO_MIN minutes, un par un. */
 let running = false;
 export async function autoSync() {
-  if (running || !account() || account()!.status !== 'ok') return;
+  if (running || (accountOut() as any).status !== 'ok') return;
   if (rate.remaining !== null && rate.remaining < 500) return;
   running = true;
   try {
@@ -323,7 +348,8 @@ export function githubSignals(pid: number) {
   }
   const locs = new Map(listLocations(pid).map((l) => [l.id, l]));
   for (const r of listRepos(pid)) {
-    if (r.sync_error) out.push({ level: 'watch', text: `${r.full_name} : synchronisation en échec (${r.sync_error})` });
+    if (r.sync_error) out.push({ level: 'watch', text: `${r.full_name} : ${r.sync_error}` });
+    else if (r.missing.length) out.push({ level: 'info', text: `${r.full_name} : permissions en lecture manquantes (${r.missing.join(', ')}) — ces informations ne sont pas synchronisées` });
     const d = r.data;
     if (!d) continue;
     const lastRun = d.runs?.find((w: any) => w.branch === r.default_branch && w.status === 'completed');
@@ -374,7 +400,7 @@ export const github = Router();
 github.get('/github/account', wrap(() => accountOut()));
 github.post('/github/account', wrap(async (req) => connect(req.body)));
 github.delete('/github/account', wrap(() => disconnect()));
-github.get('/github/repos', wrap(async () => accessibleRepos()));
+github.get('/github/repos', wrap(async (req) => accessibleRepos(req.query.project ? id(req.query.project) : undefined)));
 github.get('/projects/:pid/github', wrap((req) => {
   const pid = id(req.params.pid);
   return { account: accountOut(), repos: listRepos(pid, req.query.removed === '1'), links: listLinks(pid), signals: githubSignals(pid) };

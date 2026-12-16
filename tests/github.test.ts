@@ -11,6 +11,10 @@ import type { Server } from 'node:http';
 const PORT = 4395, GH_PORT = 4396;
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const GOOD = 'github_pat_TESTTOKEN_0123456789abcdefABCDEF';
+const GOOD2 = 'github_pat_RENEWED_0123456789abcdefABCDEF';
+let tokens = new Set([GOOD]);
+let expiry = '2099-01-01 00:00:00 UTC';
+const gone = new Set<string>();
 const root = mkdtempSync(path.join(tmpdir(), 'ph-gh-'));
 const dataDir = path.join(root, 'data');
 const LOCAL = path.join(root, 'clone');
@@ -25,14 +29,29 @@ const commits = Array.from({ length: 6 }, (_, i) => ({ sha: `${i}`.repeat(7) + '
 const fakeApp = express();
 fakeApp.use((req, res, next) => {
   hits.methods.add(req.method); hits.total++;
-  if (req.headers.authorization !== `Bearer ${GOOD}`) return res.status(401).json({ message: 'Bad credentials' });
+  if (![...tokens].some((t) => req.headers.authorization === `Bearer ${t}`)) return res.status(401).json({ message: 'Bad credentials' });
+  res.setHeader('github-authentication-token-expiration', expiry);
+  if ([...gone].some((g) => req.path.startsWith(`/repos/${g}`))) return res.status(404).json({ message: 'Not Found' });
+  if (req.path === '/repos/kb/limited/issues' || req.path === '/repos/kb/limited/pulls') return res.status(403).json({ message: 'Resource not accessible by personal access token' });
   res.setHeader('x-ratelimit-remaining', '4990'); res.setHeader('x-ratelimit-reset', String(Math.floor(now / 1000) + 3600));
   const etag = `"${req.path}"`;
   if (req.path !== '/user' && req.headers['if-none-match'] === etag) { hits.notModified++; return res.status(304).end(); }
   res.setHeader('etag', etag); next();
 });
 fakeApp.get('/user', (_q, s) => { s.setHeader('x-oauth-scopes', ''); s.json({ login: 'kb', name: 'K B' }); });
-fakeApp.get('/user/repos', (_q, s) => s.json([{ full_name: R, private: true, description: 'Démo', pushed_at: d(0), html_url: `https://github.com/${R}`, archived: false }]));
+fakeApp.get('/user/repos', (_q, s) => s.json([
+  { full_name: R, name: 'demo', owner: { login: 'kb' }, default_branch: 'main', private: true, description: 'Démo', pushed_at: d(0), html_url: `https://github.com/${R}`, archived: false },
+  { full_name: 'kb/limited', name: 'limited', owner: { login: 'kb' }, default_branch: 'dev', private: false, description: '', pushed_at: d(3), html_url: 'u', archived: false },
+  { full_name: 'org/autre', name: 'autre', owner: { login: 'org' }, default_branch: 'main', private: false, description: 'Jamais associé', pushed_at: d(9), html_url: 'u', archived: true },
+]));
+for (const p of ['', '/branches', '/commits', '/tags', '/releases', '/actions/runs']) fakeApp.get(`/repos/kb/limited${p}`, (q, s) => {
+  if (p === '') return s.json({ full_name: 'kb/limited', html_url: 'u', default_branch: 'dev', private: false });
+  if (p === '/branches') return s.json([{ name: 'dev', commit: { sha: commits[0].sha }, protected: false }]);
+  if (p === '/commits') return s.json(commits.slice(0, 2));
+  if (p === '/actions/runs') return s.json({ workflow_runs: [] });
+  s.json([]);
+});
+fakeApp.get('/repos/kb/limited/commits/:sha', (_q, s) => s.json(commits[0]));
 fakeApp.get(`/repos/${R}`, (_q, s) => s.json({ full_name: R, html_url: `https://github.com/${R}`, default_branch: 'main', private: true, description: 'Démo' }));
 fakeApp.get(`/repos/${R}/branches`, (_q, s) => s.json([{ name: 'main', commit: { sha: commits[0].sha }, protected: true }, { name: 'feat/x', commit: { sha: commits[1].sha }, protected: false }]));
 fakeApp.get(`/repos/${R}/commits`, (_q, s) => s.json(commits));
@@ -199,5 +218,75 @@ test('déconnexion : dépôts et liens conservés', async () => {
 });
 
 test('lecture seule : GitHub n’a reçu que des GET', () => {
+  assert.deepEqual([...hits.methods], ['GET']);
+});
+
+/* ── Parcours « All repositories » : choix explicite, accès, expiration, renouvellement ── */
+test('dépôts accessibles : propriétaire, nom, branche, déjà associés, rien associé d’office', async () => {
+  assert.equal((await call('POST', '/github/account', { token: GOOD })).status, 200);
+  const p2 = (await call('POST', '/projects', { name: 'Second' })).body.id;
+  const list = (await call('GET', `/github/repos?project=${pid}`)).body;
+  assert.equal(list.length, 3);
+  const demo = list.find((r: any) => r.full_name === R);
+  assert.deepEqual([demo.owner, demo.name, demo.default_branch, demo.associated], ['kb', 'demo', 'main', true]);
+  assert.equal(list.find((r: any) => r.full_name === 'org/autre').associated, false);
+  assert.equal((await call('GET', `/projects/${p2}/github`)).body.repos.length, 0, 'aucune association automatique');
+  // Plusieurs dépôts sur un projet, le même dépôt sur deux projets.
+  assert.equal((await call('POST', `/projects/${pid}/github/repos`, { full_name: 'kb/limited' })).status, 201);
+  assert.equal((await call('POST', `/projects/${p2}/github/repos`, { full_name: R })).status, 201);
+  assert.equal((await call('GET', `/projects/${pid}/github`)).body.repos.length, 2);
+});
+
+test('permissions insuffisantes : synchro partielle, signalée, le reste conservé', async () => {
+  const g = (await call('GET', `/projects/${pid}/github`)).body;
+  const lim = g.repos.find((r: any) => r.full_name === 'kb/limited');
+  assert.equal(lim.access, 'partial');
+  assert.deepEqual(lim.missing.sort(), ['Issues', 'Pull requests']);
+  assert.equal(lim.data.commits.length, 2);
+  assert.ok(g.signals.some((x: any) => /permissions en lecture manquantes/.test(x.text)));
+});
+
+test('dépôt devenu inaccessible : signalé, données précédentes et liens conservés', async () => {
+  gone.add('kb/limited');
+  const r = (await call('POST', `/projects/${pid}/github/sync`)).body.find((x: any) => x.full_name === 'kb/limited');
+  assert.equal(r.access, 'not_found');
+  assert.match(r.sync_error, /plus couvert par le jeton/);
+  assert.equal(r.data.commits.length, 2, 'dernières données gardées');
+  gone.delete('kb/limited');
+});
+
+test('expiration : date mémorisée, alerte 7 jours, jeton expiré détecté', async () => {
+  expiry = new Date(Date.now() + 3 * 864e5).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  await call('POST', `/github/repos/${rid}/sync`);
+  let a = (await call('GET', '/github/account')).body;
+  assert.equal(a.expires_soon, true);
+  assert.ok(a.days_left <= 3);
+  tokens = new Set([GOOD2]); // GitHub ne reconnaît plus l'ancien jeton
+  expiry = '2026-01-01 00:00:00 UTC';
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path.join(dataDir, 'project-hub.db'));
+  db.prepare("UPDATE github_account SET token_expires_at='2026-01-01T00:00:00.000Z'").run(); db.close();
+  const s = await call('POST', `/github/repos/${rid}/sync`);
+  assert.equal(s.status, 401);
+  assert.match(s.body.error, /expiré/);
+  a = (await call('GET', '/github/account')).body;
+  assert.equal(a.status, 'expired');
+  assert.equal((await call('GET', `/projects/${pid}/github`)).body.repos.length, 2, 'associations conservées');
+});
+
+test('renouvellement : nouveau jeton, mêmes associations, accès revérifiés', async () => {
+  expiry = '2099-06-01 00:00:00 UTC';
+  const r = await call('POST', '/github/account', { token: GOOD2 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.renewed, true);
+  assert.equal(r.body.status, 'ok');
+  assert.equal(r.body.token_expires_at.slice(0, 10), '2099-06-01');
+  await new Promise((x) => setTimeout(x, 800));
+  const g = (await call('GET', `/projects/${pid}/github`)).body;
+  assert.equal(g.repos.find((x: any) => x.id === rid).access, 'ok');
+  assert.equal(g.repos.length, 2);
+});
+
+test('toujours en lecture seule après ce parcours', () => {
   assert.deepEqual([...hits.methods], ['GET']);
 });
