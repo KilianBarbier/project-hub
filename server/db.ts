@@ -221,6 +221,18 @@ CREATE TABLE IF NOT EXISTS gh_cache (
   body TEXT NOT NULL,
   fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Assistant en ligne (assistant.ts) : clé chiffrée, et projets que l'utilisateur accepte de partager.
+CREATE TABLE IF NOT EXISTS assistant_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  models TEXT NOT NULL DEFAULT '[]',
+  key_enc TEXT NOT NULL,
+  connected_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS assistant_projects (
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS agent_sessions (
   id INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

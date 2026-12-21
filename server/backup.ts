@@ -10,10 +10,24 @@ const KEEP = 30;
 
 const stamp = () => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
 
+/** Ouvre un fichier de sauvegarde en lecture seule : intégrité SQLite et présence des données. */
+function verifyFile(f: string) {
+  const check = new DatabaseSync(f, { readOnly: true });
+  try {
+    const ok = (check.prepare('PRAGMA integrity_check').get() as any)?.integrity_check;
+    const hasProjects = check.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'").get();
+    return ok === 'ok' && !!hasProjects;
+  } finally { check.close(); }
+}
+
 export function createBackup(label = 'manuel') {
   mkdirSync(BACKUP_DIR, { recursive: true });
   const file = path.join(BACKUP_DIR, `project-hub-${stamp()}-${label}.db`);
   db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+  // Une sauvegarde qu'on ne peut pas relire ne vaut rien : on la vérifie tout de suite.
+  let valid = false;
+  try { valid = verifyFile(file); } catch { /* fichier illisible */ }
+  if (!valid) { rmSync(file, { force: true }); throw new HttpError(500, 'La sauvegarde créée est illisible : elle a été supprimée. Vos données ne sont pas touchées.'); }
   prune();
   return info(path.basename(file));
 }
@@ -29,7 +43,7 @@ export function listBackups() {
 }
 
 function prune() {
-  const auto = listBackups().filter((b) => b.name.includes('-auto') || b.name.includes('-avant-restauration'));
+  const auto = listBackups().filter((b) => b.name.includes('-auto') || b.name.includes('-avant-restauration') || b.name.includes('-avant-mise-a-jour'));
   for (const b of auto.slice(KEEP)) unlinkSync(path.join(BACKUP_DIR, b.name));
 }
 
@@ -43,12 +57,9 @@ function safeName(name: string) {
 /** Restauration : sauvegarde de l'état actuel d'abord, vérification d'intégrité, puis remplacement. */
 export function restoreBackup(name: string) {
   const f = safeName(name);
-  const check = new DatabaseSync(f, { readOnly: true });
-  try {
-    const ok = (check.prepare('PRAGMA integrity_check').get() as any)?.integrity_check;
-    const hasProjects = check.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'").get();
-    if (ok !== 'ok' || !hasProjects) throw new HttpError(400, 'Fichier de sauvegarde corrompu ou incompatible');
-  } finally { check.close(); }
+  let valid = false;
+  try { valid = verifyFile(f); } catch { /* fichier illisible */ }
+  if (!valid) throw new HttpError(400, 'Fichier de sauvegarde corrompu ou incompatible');
   const before = createBackup('avant-restauration');
   db.close();
   for (const ext of ['-wal', '-shm']) rmSync(DB_PATH + ext, { force: true });
@@ -67,7 +78,7 @@ export function autoBackup() {
 }
 
 export function exportAll() {
-  const tables = ['projects', 'phases', 'tasks', 'task_deps', 'features', 'issues', 'requests', 'maturity', 'proposals', 'activity', 'locations', 'location_reports', 'gh_repos', 'gh_links', 'memory', 'agent_sessions']; // jamais github_account ni gh_cache
+  const tables = ['projects', 'phases', 'tasks', 'task_deps', 'features', 'issues', 'requests', 'maturity', 'proposals', 'activity', 'locations', 'location_reports', 'gh_repos', 'gh_links', 'memory', 'agent_sessions']; // jamais github_account, gh_cache ni assistant_settings (clé)
   return { app: 'project-hub', version: 1, exported_at: new Date().toISOString(), data: Object.fromEntries(tables.map((t) => [t, all(`SELECT * FROM ${t}`)])) };
 }
 

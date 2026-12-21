@@ -5,7 +5,7 @@ import { Modal, Field, useToast } from './ui';
 export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [path, setPath] = useState('');
   const toast = useToast();
-  const prompt = `Analyse le projet situé dans « ${path || '<chemin du projet>'} » et prépare son import dans Project Hub : lis C:\\Users\\PC\\Documents\\project-hub\\CLAUDE.md (section « Importer un projet existant ») puis soumets une proposition d'import. Marque tout ce qui est incertain comme « À vérifier ».`;
+  const prompt = `Utilise le skill project-hub pour analyser le projet situé dans « ${path || '<chemin du projet>'} » et préparer son import dans Project Hub (références du skill : project-import). Soumets une proposition d'import et marque tout ce qui est incertain comme « À vérifier ».`;
   return (
     <Modal open={open} onClose={onClose} title="Importer un projet existant" width={600}
       footer={<>

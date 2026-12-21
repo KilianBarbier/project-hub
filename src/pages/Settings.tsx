@@ -5,6 +5,7 @@ import { ago } from '../lib/format';
 import { ErrorState, Skeleton, Modal, useToast } from '../components/ui';
 import { GitHubAccount } from '../components/GitHubAccount';
 import { SkillIntegration } from '../components/SkillIntegration';
+import { AssistantSettings } from '../components/AssistantSettings';
 
 export function Settings() {
   const { data: backups, error, reload } = useQuery<any[]>('/backups');
@@ -30,7 +31,7 @@ export function Settings() {
     <div className="max-w-[920px] mx-auto px-8 py-7 max-[900px]:px-4 anim-in space-y-10">
       <header>
         <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Données et intégration</h1>
-        <p className="text-text-2 mt-0.5">Sauvegardes, export, GitHub et connexion avec Claude Code.</p>
+        <p className="text-text-2 mt-0.5">Sauvegardes, export, GitHub, connexion avec Claude Code et assistant.</p>
       </header>
 
       <section>
@@ -63,6 +64,17 @@ export function Settings() {
       <GitHubAccount />
 
       <SkillIntegration settings={settings} />
+
+      <AssistantSettings />
+
+      <section>
+        <h2 className="section-title mb-3">À propos</h2>
+        <div className="border border-line rounded-md bg-surface p-4 text-[13px] flex items-center gap-3 flex-wrap">
+          <span>Project Hub <span className="num">{settings?.app_version ?? '…'}</span>{settings?.beta && <span className="text-text-3"> · version Beta</span>}</span>
+          <span className="flex-1" />
+          <button className="btn" onClick={() => window.dispatchEvent(new Event('ph:guide'))}>Relancer le guide de démarrage</button>
+        </div>
+      </section>
 
       <Modal open={!!restore} onClose={() => setRestore(null)} title="Restaurer cette sauvegarde ?" width={480}
         footer={<><button className="btn" onClick={() => setRestore(null)}>Annuler</button><button className="btn btn-primary" onClick={doRestore} disabled={busy}>Restaurer</button></>}>

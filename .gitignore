@@ -9,3 +9,4 @@ data/import-*.json
 __pycache__/
 
 data/restart.log
+data/*.log

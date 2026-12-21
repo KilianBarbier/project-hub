@@ -13,6 +13,9 @@ import { writeDiscovery } from './discovery.ts';
 import { skill } from './skill.ts';
 import { memory } from './memory.ts';
 import { scheduleRestart } from './restart.ts';
+import { assistant } from './assistant.ts';
+import { update } from './update.ts';
+import { APP_VERSION } from './version.ts';
 import { all, get } from './db.ts';
 import { wrap, id } from './http.ts';
 
@@ -50,12 +53,14 @@ app.use('/api/skill', skill);
 app.use('/api', memory);
 app.use('/api/ai', ai);
 app.use('/api/backups', backups);
+app.use('/api/assistant', assistant);
+app.use('/api/update', update);
 app.get('/api/proposals', wrap((req) => all(`SELECT pr.*, p.name project_name FROM proposals pr LEFT JOIN projects p ON p.id=pr.project_id
   WHERE (? = '' OR pr.status = ?) ORDER BY pr.id DESC LIMIT 100`, String(req.query.status ?? ''), String(req.query.status ?? '')).map(proposalOut)));
 app.post('/api/restart', wrap(() => scheduleRestart())); // interface seulement (Host/Origin vérifiés), pas l'API IA
 app.post('/api/proposals/:id/accept', wrap((req) => decideProposal(id(req.params.id), true, req.body?.reason)));
 app.post('/api/proposals/:id/reject', wrap((req) => decideProposal(id(req.params.id), false, req.body?.reason)));
-app.get('/api/settings', wrap(() => ({ token_path: TOKEN_PATH, api: `http://127.0.0.1:${PORT}/api/ai`, pending_proposals: get("SELECT COUNT(*) n FROM proposals WHERE status='pending'")!.n })));
+app.get('/api/settings', wrap(() => ({ app_version: APP_VERSION, beta: /-(beta|rc|alpha)/.test(APP_VERSION), token_path: TOKEN_PATH, api: `http://127.0.0.1:${PORT}/api/ai`, pending_proposals: get("SELECT COUNT(*) n FROM proposals WHERE status='pending'")!.n })));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint inconnu. Voir GET /api/ai/help' }));
 app.use(errorHandler);
 

@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -87,6 +87,25 @@ test('règles imposées à Claude', async () => {
   const f = (await ai('GET', `/projects/${pid}/features`)).body[0];
   const noEv = await ai('POST', '/sync', { project_id: pid, ops: [{ op: 'update', type: 'feature', id: f.id, data: { status: 'validated' } }] });
   assert.equal(noEv.status, 403);
+  for (const vague of ['ok', 'Testé !', 'ça marche', 'fait, vérifié']) {
+    const v = await ai('POST', '/sync', { project_id: pid, ops: [{ op: 'update', type: 'feature', id: f.id, data: { status: 'validated' }, evidence: vague }] });
+    assert.equal(v.status, 403, `preuve vague acceptée : ${vague}`);
+    assert.match(v.body.error, /trop vague.*Exemple/);
+  }
+  // historique paginé : since (date) et before (id) parcourent tout, sans plafond de 200
+  {
+    const all = await ai('GET', `/projects/${pid}/activity?limit=500`);
+    assert.ok(all.body.length >= 2);
+    const older = await ai('GET', `/projects/${pid}/activity?limit=500&before=${all.body[0].id}`);
+    assert.equal(older.body.length, all.body.length - 1);
+    const future = await ai('GET', `/projects/${pid}/activity?since=2999-01-01`);
+    assert.equal(future.body.length, 0);
+    const since = await ai('GET', `/projects/${pid}/activity?limit=500&since=2000-01-01`);
+    assert.equal(since.body.length, all.body.length);
+    const mem = await ai('GET', `/projects/${pid}/memory?full=1&limit=500`);
+    assert.equal(mem.status, 200);
+    assert.ok(mem.body.every((m: any) => 'body' in m && 'trust' in m));
+  }
   const ev = await ai('POST', '/sync', { project_id: pid, ops: [{ op: 'update', type: 'feature', id: f.id, data: { status: 'validated' }, evidence: 'Test manuel OK' }] });
   assert.equal(ev.status, 200);
   const ready = await ai('POST', '/sync', { project_id: pid, ops: [{ op: 'update', type: 'project', id: pid, data: { release_stage: 'ready' } }] });
@@ -163,4 +182,13 @@ test('sauvegarde et restauration', async () => {
   const exp = await call('GET', '/backups/export.json');
   assert.ok(exp.body.data.projects.length >= 1);
   assert.equal((await call('POST', '/backups/..%2Fhack.db/restore', {})).status, 400);
+  assert.equal((await call('GET', '/settings')).body.app_version, JSON.parse(readFileSync('package.json', 'utf8')).version);
+});
+
+test('sauvegarde illisible : refusée à la restauration, données intactes', async () => {
+  const bad = 'project-hub-2000-01-01-00-00-00-corrompue.db';
+  writeFileSync(path.join(dir, 'backups', bad), 'ceci n est pas une base SQLite');
+  const before = (await call('GET', '/projects')).body.length;
+  assert.equal((await call('POST', `/backups/${bad}/restore`, {})).status, 400);
+  assert.equal((await call('GET', '/projects')).body.length, before);
 });

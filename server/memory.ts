@@ -57,6 +57,9 @@ export function assertNoSecret(...texts: (string | undefined)[]) {
   }
 }
 
+/** Masque ce qui ressemble à un secret avant qu'un texte ne quitte le PC (assistant en ligne). */
+export const redactSecrets = (text: string) => SECRET.reduce((t, r) => t.replace(new RegExp(r.source, r.flags + 'g'), '[secret masqué]'), text);
+
 /* ── Lecture ── */
 const one = (mid: number) => { const m = get('SELECT * FROM memory WHERE id=?', mid); if (!m) throw notFound('Information'); return m; };
 

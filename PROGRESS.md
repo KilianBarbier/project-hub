@@ -38,5 +38,12 @@ Backlog (non prévu en V1) : application de bureau (Tauri), raccourci Ctrl+K, é
 - Mesures : `docs/mesure-contexte.md`. `npm test` : 68/68.
 - Import de Project Hub dans sa propre base prêt : `data/import-project-hub.json` (à soumettre après redémarrage).
 
+## Beta 1.0.0-beta.1 (21/12/2026)
+- Guide de démarrage (5 étapes, sautable, relançable depuis la barre latérale, Réglages et l'état vide) : ouverture automatique si base vide.
+- Numéro de version Beta (barre latérale, À propos) · mise à jour depuis Git (`server/update.ts`, bannière, sauvegarde préalable) — ajout hors cahier des charges, demandé par l'utilisateur.
+- Sauvegardes relues et vérifiées à la création ; test de restauration d'un fichier corrompu.
+- `Project Hub.cmd` : contrôle de Node, détection d'une instance déjà lancée, messages clairs.
+- Retrait d'un chemin personnel codé en dur dans le dialogue d'import.
+
 ## Lancer
 `npm run dev` → http://localhost:5173 (API sur 127.0.0.1:4317). Données dans `data/project-hub.db`.

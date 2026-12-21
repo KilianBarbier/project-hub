@@ -10,7 +10,7 @@ import { getProject, createProject, updateProject, ProjectCreate } from './route
 import { phases, tasks, features, issues, requests, setTaskDeps, setAnalysis, setMaturity, tasksWithDeps, requestOut } from './routes/entities.ts';
 import { HELP } from './ai-help.ts';
 import { startSession, recordSync, recovery, SessionInfo } from './sessions.ts';
-import { createMemory, updateMemory, recall, search, brief, detail, quality, counts, topics, sessionsList, assertNoSecret } from './memory.ts';
+import { createMemory, updateMemory, recall, search, brief, full, detail, quality, counts, topics, sessionsList, assertNoSecret } from './memory.ts';
 import { APP_VERSION, API_VERSION } from './version.ts';
 import { githubContext, listRepos, listLinks, githubSignals, syncProject, createLink } from './github.ts';
 import { locationsContext, listLocations, createLocation, updateLocation, checkProject, compareLocations, saveReport, getReport, listReports } from './locations.ts';
@@ -216,9 +216,26 @@ export function applyOps(pid: number, ops: z.infer<typeof Op>[], { approved = fa
   return { ok: true, applied: results.length, results };
 }
 
+/** Une preuve doit décrire ce qui a été exécuté et observé : « ok », « testé »… ne suffisent pas. */
+const VAGUE = new Set(['ok', 'okay', 'oui', 'fait', 'done', 'teste', 'test', 'tests', 'testes', 'verifie', 'valide', 'marche', 'ca', 'fonctionne', 'corrige', 'fixed', 'passe', 'bon', 'good', 'works', 'tout', 'est', 'c', 'reussi', 'vu']);
+export const EVIDENCE_EXAMPLE = '« npm test : 68/68 OK ; export de 120 lignes ouvert et relu dans le navigateur »';
+export function vagueEvidence(e: unknown): boolean {
+  const t = String(e ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (t.length < 12) return true;
+  return t.split(' ').every((w) => VAGUE.has(w));
+}
+const needsEvidence = (o: any) => {
+  const d = o.data ?? {};
+  return (o.type === 'feature' && ['validated', 'tested'].includes(d.status)) || (o.type === 'issue' && ['verified', 'closed'].includes(d.status))
+    || (o.type === 'task' && d.status === 'done' && d.criteria_met) || (o.op === 'maturity' && d.status === 'validated');
+};
+
 /** Règles de fonctionnement imposées à Claude (cahier des charges §11.5). */
 function guard(o: any) {
   const d = o.data ?? {};
+  if (needsEvidence(o) && o.evidence && vagueEvidence(o.evidence)) {
+    throw new HttpError(403, `Preuve trop vague (« ${String(o.evidence).slice(0, 40)} ») : décrire ce qui a réellement été exécuté et observé. Exemple : ${EVIDENCE_EXAMPLE}`);
+  }
   if (o.type === 'feature' && ['validated', 'tested'].includes(d.status) && !o.evidence) {
     throw new HttpError(403, 'Déclarer une fonctionnalité testée ou validée exige « evidence » : décrire la vérification réellement effectuée.');
   }
@@ -349,11 +366,22 @@ ai.get('/projects/:id/:what', wrap((req) => {
     case 'locations': return listLocations(pid, req.query.removed === '1');
     case 'location-reports': return listReports(pid);
     case 'github': return { repos: listRepos(pid), links: listLinks(pid), signals: githubSignals(pid) };
-    case 'memory': return search(pid, String(req.query.q ?? ''), { kind: req.query.kind as string, topic: req.query.topic as string, status: req.query.status as string, limit: Math.min(Number(req.query.limit) || 20, 100) }).map(brief);
+    case 'memory': {
+      // full=1 : entrées complètes (corps compris), pour repérer les doublons côté client
+      const wantFull = req.query.full === '1';
+      const rows = search(pid, String(req.query.q ?? ''), { kind: req.query.kind as string, topic: req.query.topic as string, status: req.query.status as string, limit: Math.min(Number(req.query.limit) || 20, wantFull ? 500 : 100) });
+      return rows.map(wantFull ? full : brief);
+    }
     case 'recall': return recall(pid, String(req.query.q ?? ''), Math.min(Number(req.query.limit) || 8, 30));
     case 'sessions': return sessionsList(pid, Math.min(Number(req.query.limit) || 5, 30));
     case 'memory-quality': return { counts: counts(pid), ...quality(pid) };
-    case 'activity': return all(`SELECT * FROM activity WHERE project_id=? ORDER BY id DESC LIMIT ?`, pid, Math.min(Number(req.query.limit) || 30, 200));
+    case 'activity': {
+      // since (AAAA-MM-JJ[ HH:MM:SS], UTC) et before (id) permettent de parcourir tout l'historique par pages
+      const since = typeof req.query.since === 'string' && /^\d{4}-\d{2}-\d{2}/.test(req.query.since) ? req.query.since : null;
+      const before = Number(req.query.before) || null;
+      return all(`SELECT * FROM activity WHERE project_id=?${since ? ' AND created_at >= ?' : ''}${before ? ' AND id < ?' : ''} ORDER BY id DESC LIMIT ?`,
+        pid, ...(since ? [since] : []), ...(before ? [before] : []), Math.min(Number(req.query.limit) || 30, 500));
+    }
     default: throw new HttpError(404, 'Ressource inconnue : tasks, phases, features, issues, requests, locations, github, memory, recall, sessions, memory-quality, activity');
   }
 }));

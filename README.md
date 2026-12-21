@@ -11,13 +11,13 @@
 
 Un tableau de bord local pour suivre l'avancement **réel** de projets logiciels développés avec Claude Code : ce qui est codé, ce qui est testé, ce que vous avez validé.
 
-![Statut](https://img.shields.io/badge/statut-usage%20personnel-d1531f)
+![Statut](https://img.shields.io/badge/statut-Beta%201.0.0--beta.1-d1531f)
 ![Type](https://img.shields.io/badge/type-app%20web%20locale-0078d4)
 ![Stack](https://img.shields.io/badge/stack-React%2019%20%C2%B7%20Express%20%C2%B7%20SQLite-555)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A5%2022.5-2e7d32)
 ![GitHub](https://img.shields.io/badge/GitHub-lecture%20seule-24292f)
 
-[Démarrage rapide](#démarrage-rapide) · [Ce qu'on y trouve](#ce-quon-y-trouve) · [Avec Claude Code](#avec-claude-code) · [GitHub](#github) · [Données](#vos-données) · [Sécurité](#sécurité) · [Développer](#développer) · [FAQ](#questions-fréquentes)
+[Démarrage rapide](#démarrage-rapide) · [Ce qu'on y trouve](#ce-quon-y-trouve) · [Avec Claude Code](#avec-claude-code) · [Assistant](#assistant) · [GitHub](#github) · [Données](#vos-données) · [Sécurité](#sécurité) · [Développer](#développer) · [FAQ](#questions-fréquentes)
 
 <br>
 
@@ -36,22 +36,29 @@ Un tableau de bord local pour suivre l'avancement **réel** de projets logiciels
 | <img src="docs/readme-icons/badge-check.svg" width="18" align="top"> **Codé ≠ terminé** | Une fonctionnalité passe par *codée → à tester → testée → validée*. « Testée » exige une preuve ; « validée », c'est vous seul. |
 | <img src="docs/readme-icons/brain-circuit.svg" width="18" align="top"> **Mémoire des agents** | Décisions et leurs raisons, connaissances, sessions passées : Claude retrouve le contexte au lieu de relire tout le code. |
 | <img src="docs/readme-icons/git-branch.svg" width="18" align="top"> **GitHub en lecture seule** | Dépôts, commits, issues, PR et README affichés dans la fiche du projet. Aucune écriture sur GitHub. |
-| <img src="docs/readme-icons/hard-drive.svg" width="18" align="top"> **100 % local** | Une base SQLite sur votre machine, sauvegardée chaque jour. Rien ne part ailleurs. |
+| <img src="docs/readme-icons/hard-drive.svg" width="18" align="top"> **Local d'abord** | Une base SQLite sur votre machine, sauvegardée chaque jour. Rien ne part ailleurs, sauf si vous activez l'[assistant en ligne](#assistant). |
 
 ---
 
-## Démarrage rapide
+## Démarrage rapide (Beta)
 
-1. Double-cliquez sur **`Project Hub.cmd`** (Windows) ou lancez `npm install && npm run build && npm start`.
-2. Le navigateur s'ouvre sur **http://127.0.0.1:4317**.
-3. Cliquez **Nouveau projet**, ou **Importer un projet existant** pour qu'un agent le décrive à partir de son dossier.
+1. Installez [Node.js](https://nodejs.org) (version « LTS », 22.5 ou plus récente). C'est la seule chose à installer.
+2. Double-cliquez sur **`Project Hub.cmd`**. Au tout premier lancement, il installe ses composants et prépare l'interface (une minute environ, connexion internet nécessaire).
+3. Le navigateur s'ouvre sur **http://127.0.0.1:4317**. Un **guide de démarrage** vous explique les notions, vous aide à créer ou importer votre premier projet et à relier Claude. Vous pouvez le passer et le rouvrir via **Guide de démarrage** dans la barre latérale.
 
-Au premier lancement, le script installe les dépendances et construit l'interface : comptez une minute. Les lancements suivants sont immédiats.
+Gardez la fenêtre noire ouverte tant que vous utilisez Project Hub ; la fermer arrête l'application. Relancer `Project Hub.cmd` alors qu'il tourne déjà rouvre simplement le navigateur.
 
-**Prérequis** : [Node.js](https://nodejs.org) 22.5 ou plus récent. Aucune autre installation, aucune dépendance native.
+En ligne de commande : `npm install && npm run build && npm start`.
 
-> [!TIP]
-> Après une mise à jour du code, utilisez le bouton **Redémarrer** en bas de la barre latérale : l'interface est reconstruite et le serveur relancé en quelques secondes.
+### Mises à jour
+
+Project Hub vérifie au démarrage, puis toutes les heures, si une nouvelle version a été publiée sur le dépôt Git. Une bannière apparaît ; un clic sur **Mettre à jour** télécharge la version, sauvegarde vos données, reconstruit l'interface et relance l'application. Rien n'est installé sans votre clic. Il faut pour cela que le dossier ait été récupéré avec `git clone` et que `git` soit installé. Si vous avez modifié des fichiers à la main, la mise à jour automatique est bloquée (faites un `git pull` vous-même).
+
+### Beta : ce qu'il faut savoir
+
+- Le numéro de version est affiché en bas de la barre latérale et dans **Données et intégration → À propos**.
+- Vos données (`data/`) ne sont jamais dans le dépôt ni touchées par une mise à jour. Chaque sauvegarde est relue et vérifiée dès sa création.
+- Un défaut, une phrase peu claire ? Notez-le : c'est le but de la Beta.
 
 ---
 
@@ -92,6 +99,7 @@ L'icône à gauche des onglets ouvre le **README** du dépôt GitHub, en mode *L
 | <kbd>N</kbd> | Nouveau projet |
 | <kbd>D</kbd> | Nouvelle demande, depuis n'importe quel écran |
 | <kbd>G</kbd> | Retour à la vue d'ensemble |
+| <kbd>A</kbd> | Ouvrir ou fermer l'assistant |
 
 Le thème clair ou sombre suit celui du système.
 
@@ -132,6 +140,19 @@ py "$HOME\.claude\skills\project-hub\scripts\ph.py" sync fin.json --end --summar
 
 ---
 
+## Assistant
+
+Une « secrétaire » intégrée à l'interface (bouton **Assistant**, touche <kbd>A</kbd>) : elle répond à partir du hub, enregistre vos demandes mises au propre et dépose leur analyse avec des tâches suggérées, sans utiliser votre quota Claude. Elle fonctionne avec l'API Google Gemini et son palier gratuit.
+
+**Mise en route** : créez une clé sur [Google AI Studio](https://aistudio.google.com/apikey), collez-la dans **Données et intégration → Assistant**, puis cochez les projets à partager.
+
+- **Ce qui sort du PC** : vos messages, et ce que l'assistant lit dans les projets cochés (aucun par défaut). Ce qui ressemble à un secret est masqué avant l'envoi.
+- **Ce qu'il peut écrire** : créer une demande et l'analyser. Il ne valide, n'accepte, ne planifie et ne supprime rien. Comme pour les agents, une demande analysée passe en « à valider ».
+- **La clé** est chiffrée sur votre machine et n'est jamais réaffichée ni journalisée.
+- **Conditions Google** ([texte](https://aistudio.google.com/docs/terms)) : usage professionnel, 18 ans ou plus. Proposer l'outil à d'autres utilisateurs dans l'Espace économique européen, en Suisse ou au Royaume-Uni impose l'offre payante. Les limites gratuites sont affichées dans [AI Studio](https://aistudio.google.com/rate-limit) et peuvent changer.
+
+---
+
 ## GitHub
 
 Dans **Données et intégration → GitHub**, collez un jeton *fine-grained* avec les permissions **en lecture seule** (Contents, Issues, Pull requests, Actions ; Metadata est ajouté d'office). Le jeton est chiffré (DPAPI sous Windows, AES-256 ailleurs) et n'est jamais affiché ensuite.
@@ -161,7 +182,7 @@ Dans **Données et intégration** : sauvegarder, restaurer (une sauvegarde de l'
 - Le serveur n'écoute que sur **127.0.0.1** et vérifie les en-têtes `Host` et `Origin` : une page web ouverte dans votre navigateur ne peut pas l'atteindre.
 - L'API des agents exige le jeton local ; il n'apparaît jamais dans les journaux.
 - La mémoire refuse tout ce qui ressemble à un secret (jetons, clés d'API, clés privées).
-- Le jeton GitHub est chiffré : DPAPI lié à votre session sous Windows, AES-256-GCM avec une clé locale ailleurs.
+- Le jeton GitHub et la clé de l'assistant sont chiffrés : DPAPI lié à votre session sous Windows, AES-256-GCM avec une clé locale ailleurs.
 
 ---
 

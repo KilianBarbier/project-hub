@@ -42,7 +42,7 @@ export function Dashboard({ onCreate }: { onCreate: () => void }) {
       {!projects.length ? (
         <div className="border border-line rounded-md bg-surface">
           <Empty title="Aucun projet pour le moment"
-            action={<div className="flex gap-2 justify-center"><button className="btn" onClick={() => setImporting(true)}>Importer un projet existant</button><button className="btn btn-primary" onClick={onCreate}>Créer un premier projet</button></div>}>
+            action={<div className="flex gap-2 justify-center"><button className="btn" onClick={() => setImporting(true)}>Importer un projet existant</button><button className="btn btn-primary" onClick={onCreate}>Créer un premier projet</button><button className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event('ph:guide'))}>Guide de démarrage</button></div>}>
             Ajoutez un projet pour suivre son avancement, ses fonctionnalités et ses problèmes. Pour un projet déjà commencé, Claude peut aussi l'analyser et proposer une organisation.
           </Empty>
         </div>

@@ -11,6 +11,11 @@ import { Proposals } from './pages/Proposals';
 import { Settings } from './pages/Settings';
 import { RestartButton } from './components/Restart';
 import { KabeLogo } from './components/KabeLogo';
+import { AssistantPanel } from './components/AssistantPanel';
+import { MessageSquareText, BookOpen } from 'lucide-react';
+import { UpdateBanner } from './components/UpdateBanner';
+import { Onboarding } from './components/Onboarding';
+import { guideSeen, markGuideSeen } from './lib/onboarding';
 
 export function App() {
   // /new-ui (ancien aperçu) renvoie vers l'accueil, qui utilise désormais ce design.
@@ -20,10 +25,18 @@ export function App() {
 function Shell() {
   const [creating, setCreating] = useState(false);
   const [requesting, setRequesting] = useState(false);
+  const [assisting, setAssisting] = useState(false);
+  const [guide, setGuide] = useState(false);
   const nav = useNavigate();
   const location = useLocation();
   const { data: projects } = useQuery<any[]>('/projects');
   const { data: settings } = useQuery<any>('/settings');
+
+  // Premier lancement (base vide, guide jamais vu) : ouverture automatique du guide de démarrage.
+  const empty = projects ? projects.length === 0 : false;
+  useEffect(() => { if (empty && !guideSeen()) setGuide(true); }, [empty]);
+  const closeGuide = () => { markGuideSeen(); setGuide(false); };
+  useEffect(() => { const open = () => setGuide(true); window.addEventListener('ph:guide', open); return () => window.removeEventListener('ph:guide', open); }, []);
 
   // Raccourci clavier : N = nouveau projet
   useEffect(() => {
@@ -33,6 +46,7 @@ function Shell() {
       if (e.key === 'n') { e.preventDefault(); setCreating(true); }
       if (e.key === 'g') nav('/');
       if (e.key === 'd') { e.preventDefault(); setRequesting(true); }
+      if (e.key === 'a') { e.preventDefault(); setAssisting((v) => !v); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -51,11 +65,17 @@ function Shell() {
           <button onClick={() => setRequesting(true)} className="w-full flex items-center justify-between h-[30px] px-2 rounded-[5px] text-[13.5px] text-text-2 hover:bg-hover hover:text-text">
             Nouvelle demande <span className="kbd">D</span>
           </button>
+          <button onClick={() => setAssisting((v) => !v)} aria-expanded={assisting} className="w-full flex items-center justify-between h-[30px] px-2 rounded-[5px] text-[13.5px] text-text-2 hover:bg-hover hover:text-text">
+            <span className="flex items-center gap-2"><MessageSquareText size={14} aria-hidden />Assistant</span> <span className="kbd">A</span>
+          </button>
           <SideLink to="/proposals">
             <span className="flex-1">Propositions</span>
             {settings?.pending_proposals > 0 && <span className="num text-[11.5px] px-1.5 rounded bg-brand text-white font-semibold">{settings.pending_proposals}</span>}
           </SideLink>
           <SideLink to="/settings">Données et intégration</SideLink>
+          <button onClick={() => setGuide(true)} className="w-full flex items-center gap-2 h-[30px] px-2 rounded-[5px] text-[13.5px] text-text-2 hover:bg-hover hover:text-text">
+            <BookOpen size={14} aria-hidden />Guide de démarrage
+          </button>
         </nav>
         <div className="px-4 pt-4 pb-1.5 flex items-center justify-between">
           <span className="section-title">Projets</span>
@@ -75,10 +95,12 @@ function Shell() {
           <span><span className="kbd">G</span> accueil</span>
           <span><span className="kbd">D</span> demande</span>
           <span className="ml-auto"><RestartButton /></span>
+          {settings?.app_version && <span className="w-full num" title="Version de Project Hub">{settings.beta ? 'Beta ' : 'Version '}{settings.app_version}</span>}
         </div>
       </aside>
 
       <main className="min-w-0 overflow-y-auto">
+        <UpdateBanner />
         <div className="hidden max-[900px]:flex items-center gap-2 h-[48px] px-4 border-b border-line bg-sunken sticky top-0 z-10">
           <NavLink to="/" aria-label="Vue d'ensemble"><KabeLogo height={14} /></NavLink>
           <select className="select !h-[30px] !w-auto max-w-[50vw]" aria-label="Aller au projet"
@@ -88,6 +110,7 @@ function Shell() {
             {projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <span className="flex-1" />
+          <button className="btn btn-sm !px-2" onClick={() => setAssisting(true)} aria-label="Assistant" title="Assistant"><MessageSquareText size={14} /></button>
           <button className="btn btn-sm" onClick={() => setRequesting(true)}>Demande</button>
           <button className="btn btn-sm" onClick={() => setCreating(true)}>Projet</button>
         </div>
@@ -100,7 +123,10 @@ function Shell() {
         </Routes>
       </main>
 
+      <AssistantPanel open={assisting} onClose={() => setAssisting(false)} projects={projects ?? []}
+        projectId={Number(location.pathname.match(/^\/p\/(\d+)/)?.[1]) || null} />
       <QuickRequest open={requesting} onClose={() => setRequesting(false)} projects={projects ?? []} />
+      <Onboarding open={guide} onClose={closeGuide} onCreate={() => setCreating(true)} />
       <ProjectForm open={creating} onClose={() => setCreating(false)} onSaved={(p) => nav(`/p/${p.id}`)} />
     </div>
   );
